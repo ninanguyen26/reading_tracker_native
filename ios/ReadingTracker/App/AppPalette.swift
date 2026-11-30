@@ -53,6 +53,20 @@ enum AppPalette {
     static let chartColors = ChartSeries.allCases.map(\.color)
     /// Empty through highest activity; sequential rather than categorical.
     static let heatmapColors = (0...5).map { Color("Heatmap\($0)") }
+
+    /// The user-selected palette for charts and bars on the Stats screen.
+    static let statsChartColors = [
+        Color(hex: "#19532B"),
+        Color(hex: "#9ABC04"),
+        Color(hex: "#D42518"),
+        Color(hex: "#F86015"),
+        Color(hex: "#FFCA26"),
+        Color(hex: "#F3E8CC")
+    ]
+
+    static func statsChartColor(at index: Int) -> Color {
+        statsChartColors[index % statsChartColors.count]
+    }
 }
 
 /// Explicit foreground contrast for the light and dark accent colors.

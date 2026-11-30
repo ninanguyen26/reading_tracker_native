@@ -21,8 +21,9 @@ struct MonthlyReadingTimeOfDay: View {
                 if let stats {
                     let maximum = stats.readingSeconds.values.max() ?? 0
                     HStack(alignment: .top, spacing: 6) {
-                        ForEach(ReadingTimeOfDay.allCases, id: \.self) { time in
-                            chartColumn(time, seconds: stats.readingSeconds[time, default: 0], maximum: maximum)
+                        ForEach(Array(ReadingTimeOfDay.allCases.enumerated()), id: \.element) { index, time in
+                            chartColumn(time, seconds: stats.readingSeconds[time, default: 0], maximum: maximum,
+                                        color: AppPalette.statsChartColor(at: index))
                         }
                     }
                     .background(alignment: .top) {
@@ -52,7 +53,8 @@ struct MonthlyReadingTimeOfDay: View {
         }
     }
 
-    private func chartColumn(_ time: ReadingTimeOfDay, seconds: TimeInterval, maximum: TimeInterval) -> some View {
+    private func chartColumn(_ time: ReadingTimeOfDay, seconds: TimeInterval, maximum: TimeInterval,
+                             color: Color) -> some View {
         let height = maximum > 0 ? maxBarHeight * CGFloat(seconds / maximum) : 0
         let duration = readingDurationLabel(seconds)
 
@@ -64,7 +66,7 @@ struct MonthlyReadingTimeOfDay: View {
                     .minimumScaleFactor(0.65)
 
                 RoundedRectangle(cornerRadius: 5)
-                    .fill(AppPalette.ChartSeries.forest.color)
+                    .fill(color)
                     .frame(maxWidth: 36)
                     .frame(height: height)
             }

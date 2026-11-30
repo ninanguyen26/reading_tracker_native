@@ -298,11 +298,11 @@ private struct LibraryCountChart: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 6) {
-            column("Total", count: total, color: .forest)
-            column(ReadingStatus.tbr.label, count: counts[.tbr, default: 0], color: .slateBlue)
-            column(ReadingStatus.reading.label, count: counts[.reading, default: 0], color: .teal)
-            column(ReadingStatus.finished.label, count: counts[.finished, default: 0], color: .olive)
-            column(ReadingStatus.dnf.label, count: counts[.dnf, default: 0], color: .terracotta)
+            column("Total", count: total, color: AppPalette.statsChartColor(at: 0))
+            column(ReadingStatus.tbr.label, count: counts[.tbr, default: 0], color: AppPalette.statsChartColor(at: 1))
+            column(ReadingStatus.reading.label, count: counts[.reading, default: 0], color: AppPalette.statsChartColor(at: 2))
+            column(ReadingStatus.finished.label, count: counts[.finished, default: 0], color: AppPalette.statsChartColor(at: 3))
+            column(ReadingStatus.dnf.label, count: counts[.dnf, default: 0], color: AppPalette.statsChartColor(at: 4))
         }
         .background(alignment: .top) {
             Rectangle()
@@ -316,7 +316,7 @@ private struct LibraryCountChart: View {
         .onDisappear { barsVisible = false }
     }
 
-    private func column(_ title: String, count: Int, color: AppPalette.ChartSeries) -> some View {
+    private func column(_ title: String, count: Int, color: Color) -> some View {
         let barHeight = barsVisible || reduceMotion ? maxBarHeight * CGFloat(count) / CGFloat(max(total, 1)) : 0
 
         return VStack(spacing: 8) {
@@ -328,7 +328,7 @@ private struct LibraryCountChart: View {
                     .minimumScaleFactor(0.5)
 
                 RoundedRectangle(cornerRadius: 5)
-                    .fill(color.color)
+                    .fill(color)
                     .frame(maxWidth: 36)
                     .frame(height: barHeight)
             }

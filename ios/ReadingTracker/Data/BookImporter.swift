@@ -88,7 +88,7 @@ final class BookImporter {
             let book = Book(
                 id: id,
                 title: Self.clean(metadata.title) ?? Self.title(fromFileName: name),
-                author: Self.clean(metadata.authors.map(\.name).joined(separator: ", ")) ?? "Unknown author",
+                author: Self.joinedAuthors(metadata.authors.map(\.name)),
                 format: format,
                 fileName: fileName,
                 coverFileName: coverFileName,
@@ -386,6 +386,20 @@ final class BookImporter {
             .replacingOccurrences(of: "[_-]+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
         return base.isEmpty ? "Untitled" : base
+    }
+
+    nonisolated static func joinedAuthors(_ names: [String]) -> String {
+        var seen = Set<String>()
+        let authors = names.compactMap { name -> String? in
+            guard let cleaned = clean(name) else { return nil }
+            let comparisonKey = cleaned
+                .components(separatedBy: .whitespacesAndNewlines)
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+                .lowercased(with: Locale(identifier: "en_US_POSIX"))
+            return seen.insert(comparisonKey).inserted ? cleaned : nil
+        }
+        return authors.isEmpty ? "Unknown author" : authors.joined(separator: ", ")
     }
 
     private nonisolated static func clean(_ text: String?) -> String? {

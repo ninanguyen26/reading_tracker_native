@@ -928,6 +928,21 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(BookImporter.title(fromFileName: ".pdf"), "Untitled")
     }
 
+    func testJoiningAuthorsDeduplicatesCaseAndWhitespaceWhilePreservingOrder() {
+        XCTAssertEqual(
+            BookImporter.joinedAuthors([
+                " Daniel Z. Lieberman ",
+                "daniel  z.\nlieberman",
+                "Michael E. Long",
+                "MICHAEL E. LONG"
+            ]),
+            "Daniel Z. Lieberman, Michael E. Long"
+        )
+        XCTAssertEqual(BookImporter.joinedAuthors(["First Author", "Second Author"]),
+                       "First Author, Second Author")
+        XCTAssertEqual(BookImporter.joinedAuthors(["  ", "\n"]), "Unknown author")
+    }
+
     func testBookmarksAreOrderedAndDeletedWithTheirBook() async throws {
         let book = try await importer.importBook(from: fixture("sample", "epub"))
         for (id, progression) in [("late", 0.8), ("early", 0.2)] {

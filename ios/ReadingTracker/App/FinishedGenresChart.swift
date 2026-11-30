@@ -73,7 +73,7 @@ struct FinishedGenresChart: View {
                 VStack(spacing: 8) {
                     ForEach(shares) { share in
                         HStack(spacing: 8) {
-                            Circle().fill(color(for: share)).frame(width: 9, height: 9)
+                            Circle().fill(color(for: share, in: shares)).frame(width: 9, height: 9)
                                 .accessibilityHidden(true)
                             Text(share.category.name)
                             Spacer(minLength: 8)
@@ -101,23 +101,13 @@ struct FinishedGenresChart: View {
         return ZStack {
             ForEach(slices.indices, id: \.self) { index in
                 let (share, slice) = slices[index]
-                slice.fill(color(for: share))
+                slice.fill(color(for: share, in: shares))
             }
         }
     }
 
-    private func color(for share: FinishedGenreShare) -> Color {
-        switch share.category {
-        case .genre(let genre):
-            guard let index = BookGenre.allCases.firstIndex(of: genre) else { return AppPalette.accent }
-            let colors = AppPalette.chartColors
-            let tier = index / colors.count
-            return colors[index % colors.count].opacity(1 - Double(tier) * 0.25)
-        case .unclassified:
-            return AppPalette.secondaryText
-        case .others:
-            return AppPalette.secondaryText.opacity(0.55)
-        }
+    private func color(for share: FinishedGenreShare, in shares: [FinishedGenreShare]) -> Color {
+        AppPalette.statsChartColor(at: shares.firstIndex { $0.id == share.id } ?? 0)
     }
 }
 
@@ -194,7 +184,7 @@ struct FinishedMoodsChart: View {
                 VStack(spacing: 8) {
                     ForEach(shares) { share in
                         HStack(spacing: 8) {
-                            Circle().fill(color(for: share)).frame(width: 9, height: 9)
+                            Circle().fill(color(for: share, in: shares)).frame(width: 9, height: 9)
                                 .accessibilityHidden(true)
                             Text(share.category.name)
                             Spacer(minLength: 8)
@@ -222,24 +212,13 @@ struct FinishedMoodsChart: View {
         return ZStack {
             ForEach(slices.indices, id: \.self) { index in
                 let (share, slice) = slices[index]
-                slice.fill(color(for: share))
+                slice.fill(color(for: share, in: shares))
             }
         }
     }
 
-    private func color(for share: FinishedMoodShare) -> Color {
-        switch share.category {
-        case .mood(let mood):
-            guard let mood = BookMood(rawValue: mood),
-                  let index = BookMood.allCases.firstIndex(of: mood) else { return AppPalette.accent }
-            let colors = AppPalette.chartColors
-            let tier = index / colors.count
-            return colors[index % colors.count].opacity(1 - Double(tier) * 0.25)
-        case .unclassified:
-            return AppPalette.secondaryText
-        case .others:
-            return AppPalette.secondaryText.opacity(0.55)
-        }
+    private func color(for share: FinishedMoodShare, in shares: [FinishedMoodShare]) -> Color {
+        AppPalette.statsChartColor(at: shares.firstIndex { $0.id == share.id } ?? 0)
     }
 }
 
