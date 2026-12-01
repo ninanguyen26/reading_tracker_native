@@ -39,10 +39,12 @@ struct LibraryStatsView: View {
 
                     if scope.showsReadingActivity, period == .monthly,
                        let month = calendar.dateInterval(of: .month, for: date) {
-                        statsSection("Reading Calendar") {
-                            MonthlyReadingCalendar(month: month, books: scopedBooks, coverURL: coverURL,
-                                                   database: database, status: scope.status)
-                                .id(refreshID)
+                        if scope == .all {
+                            statsSection("Reading Calendar") {
+                                MonthlyReadingCalendar(month: month, books: scopedBooks, coverURL: coverURL,
+                                                       database: database, status: scope.status)
+                                    .id(refreshID)
+                            }
                         }
 
                         statsSection("Reading by Time of Day") {
@@ -51,9 +53,11 @@ struct LibraryStatsView: View {
                         }
                     } else if scope.showsReadingActivity, period == .yearly,
                               let year = calendar.dateInterval(of: .year, for: date) {
-                        statsSection("Reading Heat Map") {
-                            YearlyReadingHeatMap(year: year, database: database, status: scope.status)
-                                .id(refreshID)
+                        if scope == .all {
+                            statsSection("Reading Heat Map") {
+                                YearlyReadingHeatMap(year: year, database: database, status: scope.status)
+                                    .id(refreshID)
+                            }
                         }
 
                         VStack(alignment: .leading, spacing: 12) {

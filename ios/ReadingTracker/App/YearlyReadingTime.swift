@@ -85,11 +85,11 @@ struct YearlyReadingTime: View {
 
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 4) {
-                    ForEach(Array(dates(for: .month).enumerated()), id: \.element) { index, date in
+                    ForEach(dates(for: .month), id: \.self) { date in
                         let seconds = monthlySeconds[date, default: 0]
                         VStack(spacing: 6) {
                             RoundedRectangle(cornerRadius: 3)
-                                .fill(AppPalette.statsChartColor(at: index))
+                                .fill(AppPalette.accent)
                                 .frame(width: 14, height: plotHeight * CGFloat(seconds / upperBound))
                                 .frame(height: plotHeight, alignment: .bottom)
 
