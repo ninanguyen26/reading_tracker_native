@@ -559,6 +559,22 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(total, 135)
     }
 
+    func testStatsAuthorCountsRankTopFiveByBookCountThenName() throws {
+        let authors = ["Beta", "Alpha", "Beta", "Alpha", "Gamma", "Delta", "Epsilon", "Zeta", "Beta", "  "]
+        let books = authors.enumerated().map { index, author in
+            Book(id: "\(index)", title: "Book \(index)", author: author, format: .epub,
+                 fileName: "\(index).epub", size: 0, addedAt: .now, progression: 0)
+        }
+
+        XCTAssertEqual(StatsAuthorCount.ranking(books: books), [
+            StatsAuthorCount(author: "Beta", count: 3),
+            StatsAuthorCount(author: "Alpha", count: 2),
+            StatsAuthorCount(author: "Delta", count: 1),
+            StatsAuthorCount(author: "Epsilon", count: 1),
+            StatsAuthorCount(author: "Gamma", count: 1)
+        ])
+    }
+
     func testStatsGenreSharesSplitBooksAndIgnoreBooksWithoutGenres() throws {
         let start = Date(timeIntervalSince1970: 86_400)
         let end = start.addingTimeInterval(86_400)

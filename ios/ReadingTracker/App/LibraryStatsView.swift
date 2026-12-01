@@ -73,6 +73,10 @@ struct LibraryStatsView: View {
                         }
                     }
 
+                    statsSection("Top 5 Authors") {
+                        StatsAuthorsChart(books: periodBooks)
+                    }
+
                     statsSection("\(scope.booksTitle) by Genre") {
                         StatsGenresChart(books: periodBooks)
                     }
@@ -150,6 +154,76 @@ struct LibraryStatsView: View {
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(rated.book.title)
                     .accessibilityValue("\(personalRatingNumber(rated.quarterStars)) out of 5 stars")
+                }
+            }
+        }
+    }
+}
+
+struct StatsAuthorCount: Identifiable, Equatable {
+    let author: String
+    let count: Int
+
+    var id: String { author }
+
+    static func ranking(books: [Book]) -> [Self] {
+        var counts: [String: Int] = [:]
+        for book in books {
+            let author = book.author.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !author.isEmpty else { continue }
+            counts[author, default: 0] += 1
+        }
+        return counts.map { Self(author: $0.key, count: $0.value) }
+            .sorted { first, second in
+                if first.count != second.count { return first.count > second.count }
+                return first.author.localizedStandardCompare(second.author) == .orderedAscending
+            }
+            .prefix(5)
+            .map { $0 }
+    }
+}
+
+private struct StatsAuthorsChart: View {
+    let books: [Book]
+
+    var body: some View {
+        let authors = StatsAuthorCount.ranking(books: books)
+        let maximum = authors.map(\.count).max() ?? 0
+
+        if authors.isEmpty {
+            Text("No author data for these books.")
+                .font(.subheadline)
+                .foregroundStyle(AppPalette.secondaryText)
+        } else {
+            VStack(spacing: 14) {
+                ForEach(Array(authors.enumerated()), id: \.element.id) { index, author in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(author.author)
+                                .lineLimit(1)
+                            Spacer(minLength: 8)
+                            Text(author.count.formatted())
+                                .monospacedDigit()
+                                .foregroundStyle(AppPalette.secondaryText)
+                        }
+                        .font(.subheadline)
+
+                        GeometryReader { geometry in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(AppPalette.secondarySurface)
+                                Capsule()
+                                    .fill(AppPalette.statsChartColor(at: index))
+                                    .frame(width: maximum > 0
+                                           ? geometry.size.width * CGFloat(author.count) / CGFloat(maximum)
+                                           : 0)
+                            }
+                        }
+                        .frame(height: 12)
+                        .accessibilityHidden(true)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(author.author)
+                    .accessibilityValue(author.count == 1 ? "1 book" : "\(author.count.formatted()) books")
                 }
             }
         }
