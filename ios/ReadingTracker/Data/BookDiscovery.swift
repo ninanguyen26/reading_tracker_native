@@ -89,6 +89,7 @@ struct BookDiscovery: Decodable, Sendable {
     let bookID: Int
     let series: [DiscoverySeries]
     let authorBooks: [DiscoveryBook]
+    let similarBooks: [DiscoveryBook]?
 }
 
 struct DiscoveryPreviewMetadata: Decodable, Sendable {

@@ -170,6 +170,19 @@ test('author discovery filters by the current language and recovers covers and I
   await catalog.discovery({bookID:42,language:'fr'});
   assert.deepEqual(requests[3].body.variables.editionFilter.language._or,[{code2:{_eq:'fr'}},{code3:{_eq:'fr'}}]);
 });
+test('discovery returns at most ten similar books in Hardcover ranking order', async () => {
+  const rankedIDs = [42, 205, 203, 205, 201, 204, 202, 206, 207, 208, 209, 210, 211, 212];
+  const similar = rankedIDs.slice(1).map(id => ({...book,id,title:`Similar ${id}`}));
+  const {catalog,requests} = setup(({query}) => {
+    if (query.includes('query SimilarBooks')) return result({books:similar.reverse()});
+    return result({books:[{id:42,cached_similar_book_ids:rankedIDs,contributions:[],book_series:[]}]});
+  });
+  const discovery = await catalog.discovery({bookID:42});
+  assert.deepEqual(discovery.similarBooks.map(book => book.id),[205,203,201,204,202,206,207,208,209,210]);
+  assert.equal(discovery.similarBooks.length,10);
+  assert.deepEqual(requests[1].body.variables.ids,[205,203,201,204,202,206,207,208,209,210,211,212]);
+  assert.match(requests[0].body.query,/cached_similar_book_ids/);
+});
 test('series paging uses the same order and has no next page at the end', async () => {
   const {catalog,requests} = setup(({query}) => result(query.includes('SeriesPage')
     ? {series:[{book_series:Array.from({length:7},(_, i) => ({position:i+1,book:{id:i+1,title:`Book ${i+1}`}}))}]}

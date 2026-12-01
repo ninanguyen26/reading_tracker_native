@@ -75,6 +75,8 @@ function metadata(record, edition = null, matchedISBN = null) {
 }
 
 const previewCount = 6;
+const similarBooksLimit = 10;
+const similarBooksCandidateLimit = 30;
 const moodPageSize = 48;
 const discoverPageSize = 36;
 const bookMoods = new Set([
@@ -356,6 +358,7 @@ export class Catalog {
     const result = await this.query(`query Discovery($id:Int!,$language:String!) {
       books(where:{id:{_eq:$id}},limit:1) {
         id
+        cached_similar_book_ids
         default_cover_edition { ${editionLanguage} }
         contributions(where:{${authorRole}},order_by:{id:asc},limit:5) { author_id }
         book_series(order_by:[{featured:desc},{id:asc}],limit:5) {
@@ -414,7 +417,34 @@ export class Catalog {
       }`, {id:bookID, authors, series:[...seenSeries], bookLanguage:bookLanguageFilter, editionFilter});
       authorBooks = (result.books ?? []).map(book => authorDiscoveryCard(book, preferredLanguage)).filter(Boolean);
     }
-    return {bookID:current.id, series, authorBooks};
+    const similarIDs = [...new Set((Array.isArray(current.cached_similar_book_ids)
+      ? current.cached_similar_book_ids : []).filter(validCatalogID))]
+      .filter(id => id !== bookID).slice(0, similarBooksCandidateLimit);
+    let similarBooks = [];
+    if (similarIDs.length) {
+      try {
+        const result = await this.query(`query SimilarBooks($ids:[Int!]!,$editionFilter:editions_bool_exp!) {
+          books(where:{id:{_in:$ids}},limit:${similarBooksCandidateLimit}) {
+            ${cardFields}
+            default_cover_edition { ${authorEditionFields} }
+            matching_editions: editions(where:$editionFilter,${editionOrder},limit:4) { ${authorEditionFields} }
+            cover_editions: editions(where:{_and:[$editionFilter,{image_id:{_is_null:false}}]},${editionOrder},limit:3) {
+              ${authorEditionFields}
+            }
+          }
+        }`, {ids:similarIDs, editionFilter:{
+          ...(preferredLanguage ? {language:{_or:[{code2:{_eq:preferredLanguage}},{code3:{_eq:preferredLanguage}}]}} : {}),
+          canonical_id:{_is_null:true}
+        }}, {allowForbidden:true});
+        const byID = new Map((result.books ?? []).map(record => [record.id, record]));
+        similarBooks = similarIDs.map(id => byID.get(id)).filter(Boolean)
+          .map(record => authorDiscoveryCard(record, preferredLanguage)).filter(Boolean).slice(0, similarBooksLimit);
+      } catch (error) {
+        if (error.code !== 'catalog_query_forbidden' && error.code !== 'catalog_query_failed') throw error;
+        // Similar books are optional and must never suppress series or author discovery.
+      }
+    }
+    return {bookID:current.id, series, authorBooks, similarBooks};
   }
   async seriesPage(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input) ||

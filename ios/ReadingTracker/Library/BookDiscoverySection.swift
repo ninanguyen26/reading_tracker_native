@@ -87,6 +87,15 @@ struct BookDiscoverySection: View {
                 }
                 .detailsCard()
             }
+            if let similarBooks = discovery?.similarBooks, !similarBooks.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    heading("You May Also Like")
+                    coverStrip(Array(similarBooks.prefix(10))) { book in
+                        relatedTile(book)
+                    }
+                }
+                .detailsCard()
+            }
         }
         .task(id: discoveryKey) {
             let key = discoveryKey
