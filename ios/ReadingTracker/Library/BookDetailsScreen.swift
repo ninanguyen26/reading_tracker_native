@@ -90,7 +90,6 @@ struct BookDetailsScreen: View {
                     BookReadingActivity(book: book)
                     thoughtsCard
                     overallMoodsCard
-                    BookJournal(bookID: book.id).detailsCard()
                     ReactionHistory(bookID: book.id) { reaction in
                         openSavedLocation(try? Locator(jsonString: reaction.locator))
                     }
