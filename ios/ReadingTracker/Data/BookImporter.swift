@@ -390,15 +390,16 @@ final class BookImporter {
 
     nonisolated static func joinedAuthors(_ names: [String]) -> String {
         var seen = Set<String>()
-        let authors = names.compactMap { name -> String? in
-            guard let cleaned = clean(name) else { return nil }
-            let comparisonKey = cleaned
-                .components(separatedBy: .whitespacesAndNewlines)
-                .filter { !$0.isEmpty }
-                .joined(separator: " ")
-                .lowercased(with: Locale(identifier: "en_US_POSIX"))
-            return seen.insert(comparisonKey).inserted ? cleaned : nil
-        }
+        let authors = names.flatMap { $0.split(separator: ";", omittingEmptySubsequences: false) }
+            .compactMap { name -> String? in
+                guard let cleaned = clean(String(name)) else { return nil }
+                let comparisonKey = cleaned
+                    .components(separatedBy: .whitespacesAndNewlines)
+                    .filter { !$0.isEmpty }
+                    .joined(separator: " ")
+                    .lowercased(with: Locale(identifier: "en_US_POSIX"))
+                return seen.insert(comparisonKey).inserted ? cleaned : nil
+            }
         return authors.isEmpty ? "Unknown author" : authors.joined(separator: ", ")
     }
 

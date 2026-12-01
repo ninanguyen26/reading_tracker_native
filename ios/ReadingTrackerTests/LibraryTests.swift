@@ -1023,6 +1023,32 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(BookImporter.joinedAuthors(["  ", "\n"]), "Unknown author")
     }
 
+    func testJoiningAuthorsRemovesTrailingSemicolonDelimiters() {
+        XCTAssertEqual(BookImporter.joinedAuthors(["Michelle Zauner;"]), "Michelle Zauner")
+        XCTAssertEqual(BookImporter.joinedAuthors([" Michelle Zauner; ; \n"]), "Michelle Zauner")
+    }
+
+    func testJoiningAuthorsSeparatesSemicolonDelimitedNames() {
+        XCTAssertEqual(
+            BookImporter.joinedAuthors(["First Author; Second Author", "Third Author"]),
+            "First Author, Second Author, Third Author"
+        )
+    }
+
+    func testJoiningAuthorsDeduplicatesAcrossSemicolonDelimitedNames() {
+        XCTAssertEqual(
+            BookImporter.joinedAuthors(["Michelle Zauner; michelle  zauner", "MICHELLE ZAUNER"]),
+            "Michelle Zauner"
+        )
+    }
+
+    func testJoiningAuthorsPreservesLegitimateNamePunctuation() {
+        XCTAssertEqual(
+            BookImporter.joinedAuthors(["Martin Luther King, Jr.", "Mary O'Connor", "Jean-Paul Sartre"]),
+            "Martin Luther King, Jr., Mary O'Connor, Jean-Paul Sartre"
+        )
+    }
+
     func testBookmarksAreOrderedAndDeletedWithTheirBook() async throws {
         let book = try await importer.importBook(from: fixture("sample", "epub"))
         for (id, progression) in [("late", 0.8), ("early", 0.2)] {
