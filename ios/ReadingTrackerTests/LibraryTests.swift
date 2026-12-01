@@ -638,6 +638,20 @@ final class LibraryTests: XCTestCase {
         XCTAssertFalse(fiveOnly.contains { $0.category == .others })
     }
 
+    func testStatsMoodSharesPreferPersonalMoodsAndFallBackWhenCleared() throws {
+        let personal = Book(id: "personal", title: "Personal", author: "Author", format: .epub,
+                            fileName: "personal.epub", hardcoverMoods: ["Dark"], size: 0, addedAt: .now,
+                            progression: 1, readingStatus: .finished, personalMoods: [.hopeful, .reflective])
+        let cleared = Book(id: "cleared", title: "Cleared", author: "Author", format: .epub,
+                           fileName: "cleared.epub", hardcoverMoods: ["Tense"], size: 0, addedAt: .now,
+                           progression: 1, readingStatus: .finished, personalMoods: [])
+
+        let shares = StatsMoodShare.distribution(books: [personal, cleared])
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: shares.map { ($0.category, $0.fraction) }),
+                       [.mood("hopeful"): 0.25, .mood("reflective"): 0.25, .mood("tense"): 0.5])
+        XCTAssertFalse(shares.contains { $0.category == .mood("dark") })
+    }
+
     func testReadingTotalsUseFinishDatesAndClipRecordedProgressToSelectedPeriod() async throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 7 * 3_600))

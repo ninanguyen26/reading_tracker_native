@@ -123,7 +123,12 @@ struct StatsMoodShare: Identifiable {
         var weights: [Category: Double] = [:]
 
         for book in books {
-            let moods = Set(BookDetailsText.hardcoverMoods(book.hardcoverMoods ?? []).map { $0.lowercased() })
+            let moods: Set<String>
+            if let personalMoods = book.personalMoods, !personalMoods.isEmpty {
+                moods = Set(personalMoods.map(\.rawValue))
+            } else {
+                moods = Set(BookDetailsText.hardcoverMoods(book.hardcoverMoods ?? []).map { $0.lowercased() })
+            }
             guard !moods.isEmpty else { continue }
             categorizedCount += 1
             let weight = 1 / Double(moods.count)
