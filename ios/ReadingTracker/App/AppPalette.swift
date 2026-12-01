@@ -56,12 +56,12 @@ enum AppPalette {
 
     /// The user-selected palette for charts and bars on the Stats screen.
     static let statsChartColors = [
-        Color(hex: "#19532B"),
-        Color(hex: "#9ABC04"),
-        Color(hex: "#D42518"),
-        Color(hex: "#F86015"),
-        Color(hex: "#FFCA26"),
-        Color(hex: "#F3E8CC")
+        Color(hex: "#9DBE88"),
+        Color(hex: "#DCCEF0"),
+        Color(hex: "#DCC8B3"),
+        Color(hex: "#A7C4D6"),
+        Color(hex: "#FFC8B2"),
+        Color(hex: "#FFF2C1")
     ]
 
     static func statsChartColor(at index: Int) -> Color {

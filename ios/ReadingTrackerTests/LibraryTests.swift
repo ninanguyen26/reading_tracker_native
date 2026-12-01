@@ -559,7 +559,7 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(total, 135)
     }
 
-    func testFinishedGenreSharesSplitBooksAndFollowFinishDates() throws {
+    func testStatsGenreSharesSplitBooksAndIgnoreBooksWithoutGenres() throws {
         let start = Date(timeIntervalSince1970: 86_400)
         let end = start.addingTimeInterval(86_400)
         func book(_ id: String, _ genres: [BookGenre], status: ReadingStatus = .finished, finish: Date?) -> Book {
@@ -574,34 +574,31 @@ final class LibraryTests: XCTestCase {
             book("reading", [.romance], status: .reading, finish: nil)
         ]
 
-        let dated = FinishedGenreShare.distribution(books: books, interval: DateInterval(start: start, end: end))
-        XCTAssertEqual(dated.map(\.category), [.genre(.fantasy), .genre(.mystery)])
-        XCTAssertEqual(dated.map(\.fraction), [0.75, 0.25])
-
-        let allTime = FinishedGenreShare.distribution(books: books, interval: nil)
+        let allTime = StatsGenreShare.distribution(books: books)
         XCTAssertEqual(Dictionary(uniqueKeysWithValues: allTime.map { ($0.category, $0.fraction) }),
-                       [.genre(.fantasy): 0.375, .genre(.mystery): 0.125, .unclassified: 0.25, .genre(.history): 0.25])
-        XCTAssertTrue(FinishedGenreShare.distribution(books: [], interval: nil).isEmpty)
+                       [.genre(.fantasy): 0.375, .genre(.mystery): 0.125,
+                        .genre(.history): 0.25, .genre(.romance): 0.25])
+        XCTAssertTrue(StatsGenreShare.distribution(books: []).isEmpty)
+        XCTAssertTrue(StatsGenreShare.distribution(books: [book("unknown", [], finish: nil)]).isEmpty)
     }
 
-    func testFinishedGenreSharesKeepFiveCategoriesAndGroupTheRemainingShare() throws {
-        let genres: [[BookGenre]] = [[], [.fantasy], [.mystery], [.history], [.romance], [.horror, .memoir]]
+    func testStatsGenreSharesKeepFiveCategoriesAndGroupTheRemainingShare() throws {
+        let genres: [[BookGenre]] = [[], [.fantasy], [.mystery], [.history], [.romance], [.horror], [.memoir]]
         let books = genres.enumerated().map { index, tags in
             Book(id: "\(index)", title: "Book \(index)", author: "Author", format: .epub, fileName: "\(index).epub",
                  genres: tags, size: 0, addedAt: .now, progression: 1, readingStatus: .finished)
         }
-        let shares = FinishedGenreShare.distribution(books: books, interval: nil)
+        let shares = StatsGenreShare.distribution(books: books)
         XCTAssertEqual(shares.count, 6)
         XCTAssertEqual(shares.last?.category, .others)
         XCTAssertEqual(try XCTUnwrap(shares.last?.fraction), 1.0 / 6, accuracy: 0.0001)
         XCTAssertEqual(shares.reduce(0) { $0 + $1.fraction }, 1, accuracy: 0.0001)
-        XCTAssertTrue(shares.contains { $0.category == .unclassified })
-        let fiveOnly = FinishedGenreShare.distribution(books: Array(books.dropLast()), interval: nil)
+        let fiveOnly = StatsGenreShare.distribution(books: Array(books.dropLast()))
         XCTAssertEqual(fiveOnly.count, 5)
         XCTAssertFalse(fiveOnly.contains { $0.category == .others })
     }
 
-    func testFinishedMoodSharesSplitBooksAndFollowFinishDates() throws {
+    func testStatsMoodSharesSplitBooksAndIgnoreBooksWithoutMoods() throws {
         let start = Date(timeIntervalSince1970: 86_400)
         let end = start.addingTimeInterval(86_400)
         func book(_ id: String, _ moods: [String]?, status: ReadingStatus = .finished, finish: Date?) -> Book {
@@ -617,30 +614,26 @@ final class LibraryTests: XCTestCase {
             book("reading", ["Funny"], status: .reading, finish: nil)
         ]
 
-        let dated = FinishedMoodShare.distribution(books: books, interval: DateInterval(start: start, end: end))
-        XCTAssertEqual(dated.map(\.category), [.mood("hopeful"), .mood("reflective")])
-        XCTAssertEqual(dated.map(\.fraction), [0.75, 0.25])
-
-        let allTime = FinishedMoodShare.distribution(books: books, interval: nil)
+        let allTime = StatsMoodShare.distribution(books: books)
         XCTAssertEqual(Dictionary(uniqueKeysWithValues: allTime.map { ($0.category, $0.fraction) }),
                        [.mood("hopeful"): 0.375, .mood("reflective"): 0.125,
-                        .unclassified: 0.25, .mood("tense"): 0.25])
-        XCTAssertTrue(FinishedMoodShare.distribution(books: [], interval: nil).isEmpty)
+                        .mood("tense"): 0.25, .mood("funny"): 0.25])
+        XCTAssertTrue(StatsMoodShare.distribution(books: []).isEmpty)
+        XCTAssertTrue(StatsMoodShare.distribution(books: [book("unknown", nil, finish: nil)]).isEmpty)
     }
 
-    func testFinishedMoodSharesKeepFiveCategoriesAndGroupTheRemainingShare() throws {
-        let moods: [[String]?] = [nil, ["Adventurous"], ["Dark"], ["Funny"], ["Hopeful"], ["Reflective", "Tense"]]
+    func testStatsMoodSharesKeepFiveCategoriesAndGroupTheRemainingShare() throws {
+        let moods: [[String]?] = [nil, ["Adventurous"], ["Dark"], ["Funny"], ["Hopeful"], ["Reflective"], ["Tense"]]
         let books = moods.enumerated().map { index, tags in
             Book(id: "\(index)", title: "Book \(index)", author: "Author", format: .epub, fileName: "\(index).epub",
                  hardcoverMoods: tags, size: 0, addedAt: .now, progression: 1, readingStatus: .finished)
         }
-        let shares = FinishedMoodShare.distribution(books: books, interval: nil)
+        let shares = StatsMoodShare.distribution(books: books)
         XCTAssertEqual(shares.count, 6)
         XCTAssertEqual(shares.last?.category, .others)
         XCTAssertEqual(try XCTUnwrap(shares.last?.fraction), 1.0 / 6, accuracy: 0.0001)
         XCTAssertEqual(shares.reduce(0) { $0 + $1.fraction }, 1, accuracy: 0.0001)
-        XCTAssertTrue(shares.contains { $0.category == .unclassified })
-        let fiveOnly = FinishedMoodShare.distribution(books: Array(books.dropLast()), interval: nil)
+        let fiveOnly = StatsMoodShare.distribution(books: Array(books.dropLast()))
         XCTAssertEqual(fiveOnly.count, 5)
         XCTAssertFalse(fiveOnly.contains { $0.category == .others })
     }
@@ -707,6 +700,39 @@ final class LibraryTests: XCTestCase {
         var dailyReadingTime = database.observeDailyReadingTime(in: month, calendar: calendar).makeAsyncIterator()
         let totals = try await dailyReadingTime.next()
         XCTAssertEqual(totals, [start: 140, nextDay: 75])
+    }
+
+    func testReadingStatsFilterActivityByCurrentStatus() async throws {
+        let reading = try await importer.importBook(from: fixture("sample", "pdf"))
+        let dnf = try await importer.importBook(from: fixture("sample", "epub"))
+        try await database.setReadingStatus(.reading, for: [reading.id])
+        try await database.setReadingStatus(.dnf, for: [dnf.id])
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let start = Date(timeIntervalSince1970: 86_400)
+        let day = try XCTUnwrap(calendar.dateInterval(of: .day, for: start))
+        try await database.recordReading(id: reading.id, from: start, to: start.addingTimeInterval(30),
+                                         sessionID: "reading", progressAdvanced: 0.1)
+        try await database.recordReading(id: dnf.id, from: start, to: start.addingTimeInterval(90),
+                                         sessionID: "dnf", progressAdvanced: 0.2)
+
+        var totalsUpdates = database.observeReadingTotals(in: day, status: .reading).makeAsyncIterator()
+        let totalsUpdate = try await totalsUpdates.next()
+        let totals = try XCTUnwrap(totalsUpdate)
+        XCTAssertEqual(totals.readingSeconds, 30)
+
+        var dailyUpdates = database.observeDailyReadingTime(in: day, calendar: calendar,
+                                                             status: .reading).makeAsyncIterator()
+        let daily = try await dailyUpdates.next()
+        XCTAssertEqual(daily, [day.start: 30])
+
+        var timeOfDayUpdates = database.observeReadingTimeOfDay(in: day, calendar: calendar,
+                                                                 status: .reading).makeAsyncIterator()
+        let timeOfDayUpdate = try await timeOfDayUpdates.next()
+        let timeOfDay = try XCTUnwrap(timeOfDayUpdate)
+        XCTAssertEqual(timeOfDay.readingSeconds[.night], 30)
+        XCTAssertEqual(timeOfDay.longestSession?.seconds, 30)
     }
 
     func testReadingActivityGroupsCheckpointsAndMeasuresSpeedUsingNewIntervals() async throws {
@@ -788,6 +814,30 @@ final class LibraryTests: XCTestCase {
         let reopened = try await database.book(id: book.id)
         XCTAssertNil(reopened?.finishedReadingAt)
         XCTAssertNotNil(reopened?.startedReadingAt)
+    }
+
+    func testDidNotFinishDateTracksTransitionsToDNF() async throws {
+        let book = try await importer.importBook(from: fixture("sample", "pdf"))
+        XCTAssertNil(book.didNotFinishAt)
+
+        try await database.setReadingStatus(.dnf, for: [book.id])
+        let savedAbandoned = try await database.book(id: book.id)
+        let abandoned = try XCTUnwrap(savedAbandoned)
+        let date = try XCTUnwrap(abandoned.didNotFinishAt)
+        XCTAssertNil(abandoned.finishedReadingAt)
+
+        try await database.setReadingStatus(.dnf, for: [book.id])
+        let unchanged = try await database.book(id: book.id)
+        XCTAssertEqual(unchanged?.didNotFinishAt, date)
+
+        try await database.setReadingStatus(.reading, for: [book.id])
+        let resumed = try await database.book(id: book.id)
+        XCTAssertNil(resumed?.didNotFinishAt)
+
+        try await database.setReadingStatus(.dnf, for: [book.id])
+        let abandonedAgain = try await database.book(id: book.id)
+        XCTAssertNotNil(abandonedAgain?.didNotFinishAt)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(abandonedAgain?.didNotFinishAt), date)
     }
 
     func testPersonalReviewMigratesWholeStarsAndKeepsThoughtsWithoutRating() async throws {

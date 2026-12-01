@@ -100,6 +100,7 @@ struct Book: Codable, Identifiable, Hashable, Sendable, FetchableRecord, Persist
     var readingStatus: ReadingStatus = .tbr
     var startedReadingAt: Date? = nil
     var finishedReadingAt: Date? = nil
+    var didNotFinishAt: Date? = nil
     /// 1…20 quarter stars, or nil when unrated.
     var personalRatingQuarterStars: Int? = nil
     var personalRatingUpdatedAt: Date? = nil

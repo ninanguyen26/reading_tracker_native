@@ -3,6 +3,7 @@ import SwiftUI
 struct MonthlyReadingTimeOfDay: View {
     let month: DateInterval
     let database: AppDatabase
+    let status: ReadingStatus?
 
     @Environment(\.calendar) private var calendar
     @ScaledMetric(relativeTo: .caption) private var durationLabelSpace: CGFloat = 22
@@ -43,7 +44,8 @@ struct MonthlyReadingTimeOfDay: View {
             }
             .task {
                 do {
-                    for try await reading in database.observeReadingTimeOfDay(in: month, calendar: calendar) {
+                    for try await reading in database.observeReadingTimeOfDay(in: month, calendar: calendar,
+                                                                              status: status) {
                         stats = reading
                     }
                 } catch {

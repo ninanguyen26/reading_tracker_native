@@ -5,6 +5,7 @@ struct MonthlyReadingCalendar: View {
     let books: [Book]
     let coverURL: (Book) -> URL?
     let database: AppDatabase
+    let status: ReadingStatus?
 
     @Environment(\.calendar) private var calendar
     @State private var mostReadBooks: [Date: String] = [:]
@@ -68,7 +69,8 @@ struct MonthlyReadingCalendar: View {
         }
         .task {
             do {
-                for try await books in database.observeDailyMostReadBooks(in: month, calendar: calendar) {
+                for try await books in database.observeDailyMostReadBooks(in: month, calendar: calendar,
+                                                                          status: status) {
                     mostReadBooks = books
                 }
             } catch {

@@ -8,11 +8,15 @@ struct LibraryStatsView: View {
     @Environment(\.calendar) private var calendar
     @State private var period: StatsPeriod = .yearly
     @State private var date = Date()
+    @State private var scope: StatsBookScope = .all
 
     var body: some View {
         let counts = Dictionary(grouping: books, by: \.readingStatus).mapValues(\.count)
-        let ratedBooks = ratedBooksInPeriod
         let interval = period.component.flatMap { calendar.dateInterval(of: $0, for: date) }
+        let scopedBooks = scope.status.map { status in books.filter { $0.readingStatus == status } } ?? books
+        let periodBooks = scopedBooks.filter { scope.includes($0, in: interval) }
+        let ratedBooks = ratedBooksInPeriod(scopedBooks)
+        let refreshID = "\(scope.id)-\(interval?.start.timeIntervalSince1970 ?? -1)"
         ScrollView {
             VStack(spacing: 28) {
                 statsSection("Your Library") {
@@ -20,45 +24,57 @@ struct LibraryStatsView: View {
                 }
 
                 VStack(spacing: 16) {
+                    HStack(spacing: 12) {
+                        statsHeading("Stats")
+                        Spacer(minLength: 8)
+                        StatsBookScopePicker(scope: $scope)
+                    }
+                    .padding(.trailing, 16)
+
                     StatsPeriodNavigator(period: $period, date: $date)
                         .accessibilityElement(children: .contain)
 
-                    ReadingTotalsCards(interval: interval, database: database)
-                        .id(interval)
+                    ReadingTotalsCards(interval: interval, scope: scope, books: scopedBooks, database: database)
+                        .id(refreshID)
 
-                    if period == .monthly, let month = calendar.dateInterval(of: .month, for: date) {
+                    if scope.showsReadingActivity, period == .monthly,
+                       let month = calendar.dateInterval(of: .month, for: date) {
                         statsSection("Reading Calendar") {
-                            MonthlyReadingCalendar(month: month, books: books, coverURL: coverURL, database: database)
-                                .id(month)
+                            MonthlyReadingCalendar(month: month, books: scopedBooks, coverURL: coverURL,
+                                                   database: database, status: scope.status)
+                                .id(refreshID)
                         }
 
                         statsSection("Reading by Time of Day") {
-                            MonthlyReadingTimeOfDay(month: month, database: database)
-                                .id(month)
+                            MonthlyReadingTimeOfDay(month: month, database: database, status: scope.status)
+                                .id(refreshID)
                         }
-                    } else if period == .yearly, let year = calendar.dateInterval(of: .year, for: date) {
+                    } else if scope.showsReadingActivity, period == .yearly,
+                              let year = calendar.dateInterval(of: .year, for: date) {
                         statsSection("Reading Heat Map") {
-                            YearlyReadingHeatMap(year: year, database: database)
-                                .id(year)
+                            YearlyReadingHeatMap(year: year, database: database, status: scope.status)
+                                .id(refreshID)
                         }
 
                         VStack(alignment: .leading, spacing: 12) {
                             statsHeading("Reading Time")
-                            YearlyReadingTime(year: year, database: database)
-                                .id(year)
+                            YearlyReadingTime(year: year, database: database, status: scope.status)
+                                .id(refreshID)
                         }
                     }
 
-                    statsSection("Top 3 Best Books") {
-                        bestBooks(ratedBooks)
+                    if scope.showsRatings {
+                        statsSection(scope.ratingsTitle) {
+                            bestBooks(ratedBooks)
+                        }
                     }
 
-                    statsSection("Finished Books by Genre") {
-                        FinishedGenresChart(books: books, interval: interval)
+                    statsSection("\(scope.booksTitle) by Genre") {
+                        StatsGenresChart(books: periodBooks)
                     }
 
-                    statsSection("Finished Books by Mood") {
-                        FinishedMoodsChart(books: books, interval: interval)
+                    statsSection("\(scope.booksTitle) by Mood") {
+                        StatsMoodsChart(books: periodBooks)
                     }
                 }
             }
@@ -93,9 +109,9 @@ struct LibraryStatsView: View {
         var id: String { book.id }
     }
 
-    private var ratedBooksInPeriod: [RatedBook] {
+    private func ratedBooksInPeriod(_ candidates: [Book]) -> [RatedBook] {
         let interval = period.component.flatMap { calendar.dateInterval(of: $0, for: date) }
-        return books.compactMap { book in
+        return candidates.compactMap { book in
             guard let rating = book.personalRatingQuarterStars else { return nil }
             if period != .allTime {
                 guard let interval, let ratedAt = book.personalRatingUpdatedAt,
@@ -136,28 +152,163 @@ struct LibraryStatsView: View {
     }
 }
 
+private enum StatsBookScope: String, CaseIterable, Identifiable {
+    case all, tbr, reading, finished, dnf
+
+    var id: String { rawValue }
+
+    var status: ReadingStatus? {
+        switch self {
+        case .all: nil
+        case .tbr: .tbr
+        case .reading: .reading
+        case .finished: .finished
+        case .dnf: .dnf
+        }
+    }
+
+    var menuTitle: String {
+        switch self {
+        case .all: "All Books"
+        case .tbr: "TBR"
+        case .reading: "Reading"
+        case .finished: "Finished"
+        case .dnf: "DNF"
+        }
+    }
+
+    var booksTitle: String {
+        switch self {
+        case .all: "All Books"
+        case .tbr: "TBR Books"
+        case .reading: "Reading Books"
+        case .finished: "Finished Books"
+        case .dnf: "DNF Books"
+        }
+    }
+
+    var ratingsTitle: String {
+        switch self {
+        case .all, .finished: "Top 3 Best Books"
+        case .reading: "Top Rated Reading Books"
+        case .dnf: "Top Rated DNF Books"
+        case .tbr: ""
+        }
+    }
+
+    var showsReadingActivity: Bool { self != .tbr }
+    var showsRatings: Bool { self != .tbr }
+
+    func includes(_ book: Book, in interval: DateInterval?) -> Bool {
+        guard let interval else { return true }
+        let eventDate: Date?
+        switch self {
+        case .all, .tbr: eventDate = book.addedAt
+        case .reading: eventDate = book.startedReadingAt
+        case .finished: eventDate = book.finishedReadingAt
+        case .dnf: eventDate = book.didNotFinishAt
+        }
+        guard let eventDate else { return false }
+        return eventDate >= interval.start && eventDate < interval.end
+    }
+}
+
+private struct StatsBookScopePicker: View {
+    @Binding var scope: StatsBookScope
+
+    var body: some View {
+        Menu {
+            Picker("Books", selection: $scope) {
+                ForEach(StatsBookScope.allCases) { option in
+                    Text(option.menuTitle).tag(option)
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(scope.menuTitle)
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .accessibilityHidden(true)
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(AppPalette.text)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .background(AppPalette.surface, in: Capsule())
+            .overlay { Capsule().stroke(AppPalette.border, lineWidth: 1) }
+        }
+        .accessibilityLabel("Stats books")
+        .accessibilityValue(scope.menuTitle)
+    }
+}
+
 private struct ReadingTotalsCards: View {
     let interval: DateInterval?
+    let scope: StatsBookScope
+    let books: [Book]
     let database: AppDatabase
 
     @State private var totals: ReadingTotals?
 
     var body: some View {
-        let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 8), count: 2)
+        let columnCount = scope == .tbr ? 3 : 2
+        let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 8), count: columnCount)
         LazyVGrid(columns: columns, spacing: 8) {
-            card("Books Read", value: totals.map { $0.booksRead.formatted() })
-            card("Pages Read", value: pageCountLabel, accessibilityTitle: "Estimated pages read")
-            card("Reading Time", value: totals.map { readingDurationLabel($0.readingSeconds) })
-            card("Avg. Time to Finish", value: averageFinishLabel, accessibilityTitle: "Average time to finish a book")
+            switch scope {
+            case .all, .finished:
+                card("Books Read", value: eventBooks.count.formatted())
+                activityCards()
+                card("Avg. Time to Finish", value: averageDurationLabel,
+                     accessibilityTitle: "Average time to finish a book")
+            case .tbr:
+                card(interval == nil ? "TBR Books" : "Books Added", value: eventBooks.count.formatted())
+                card("Total Pages", value: totalPageCountLabel)
+                card("Avg. Length", value: averagePageCountLabel, accessibilityTitle: "Average book length")
+            case .reading:
+                card(interval == nil ? "Reading Books" : "Books Started", value: eventBooks.count.formatted())
+                activityCards()
+                card("Avg. Progress", value: averageProgressLabel, accessibilityTitle: "Average reading progress")
+            case .dnf:
+                card("DNF Books", value: eventBooks.count.formatted())
+                activityCards()
+                card("Avg. Time Before DNF", value: averageDurationLabel)
+            }
         }
-        .task {
+        .task(id: "\(scope.id)-\(interval?.start.timeIntervalSince1970 ?? -1)") {
+            guard scope != .tbr else {
+                totals = nil
+                return
+            }
             do {
-                for try await totals in database.observeReadingTotals(in: interval) {
+                for try await totals in database.observeReadingTotals(in: interval, status: scope.status) {
                     self.totals = totals
                 }
             } catch {
                 if !Task.isCancelled { totals = nil }
             }
+        }
+    }
+
+    @ViewBuilder private func activityCards() -> some View {
+        card("Pages Read", value: pageCountLabel, accessibilityTitle: "Estimated pages read")
+        card("Reading Time", value: totals.map { readingDurationLabel($0.readingSeconds) })
+    }
+
+    private var eventBooks: [Book] {
+        books.filter { book in
+            let eventDate: Date?
+            switch scope {
+            case .all, .finished:
+                guard book.readingStatus == .finished else { return false }
+                eventDate = book.finishedReadingAt
+            case .tbr: eventDate = book.addedAt
+            case .reading: eventDate = book.startedReadingAt
+            case .dnf: eventDate = book.didNotFinishAt
+            }
+            guard let interval else { return true }
+            guard let eventDate else { return false }
+            return eventDate >= interval.start && eventDate < interval.end
         }
     }
 
@@ -169,12 +320,38 @@ private struct ReadingTotalsCards: View {
         return pages > 0 ? "≈\(count)" : count
     }
 
-    private var averageFinishLabel: String? {
-        guard let seconds = totals?.averageFinishSeconds else { return nil }
+    private var averageDurationLabel: String? {
+        let durations = eventBooks.compactMap { book -> TimeInterval? in
+            guard let startedAt = book.startedReadingAt else { return nil }
+            let endedAt = scope == .dnf ? book.didNotFinishAt : book.finishedReadingAt
+            guard let endedAt, endedAt >= startedAt else { return nil }
+            return endedAt.timeIntervalSince(startedAt)
+        }
+        guard !durations.isEmpty else { return nil }
+        let seconds = durations.reduce(0, +) / Double(durations.count)
         if seconds < 86_400 { return readingDurationLabel(seconds) }
         return Duration.seconds(seconds.rounded()).formatted(
             .units(allowed: [.days, .hours], width: .abbreviated, maximumUnitCount: 2)
         )
+    }
+
+    private var averageProgressLabel: String? {
+        guard !eventBooks.isEmpty else { return nil }
+        let average = eventBooks.reduce(0) { $0 + $1.progression } / Double(eventBooks.count)
+        return average.formatted(.percent.precision(.fractionLength(0)))
+    }
+
+    private var totalPageCountLabel: String? {
+        let pageCounts = eventBooks.compactMap(\.pageCount)
+        guard !pageCounts.isEmpty else { return nil }
+        return pageCounts.reduce(0, +).formatted()
+    }
+
+    private var averagePageCountLabel: String? {
+        let pageCounts = eventBooks.compactMap(\.pageCount)
+        guard !pageCounts.isEmpty else { return nil }
+        return (Double(pageCounts.reduce(0, +)) / Double(pageCounts.count))
+            .formatted(.number.precision(.fractionLength(0)))
     }
 
     private func card(_ title: String, value: String?, accessibilityTitle: String? = nil) -> some View {

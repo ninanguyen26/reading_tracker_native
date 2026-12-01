@@ -1,15 +1,13 @@
 import SwiftUI
 
-struct FinishedGenreShare: Identifiable {
+struct StatsGenreShare: Identifiable {
     enum Category: Hashable {
         case genre(BookGenre)
-        case unclassified
         case others
 
         var name: String {
             switch self {
             case .genre(let genre): genre.displayName
-            case .unclassified: "Unclassified"
             case .others: "Others"
             }
         }
@@ -20,27 +18,19 @@ struct FinishedGenreShare: Identifiable {
 
     var id: Category { category }
 
-    static func distribution(books: [Book], interval: DateInterval?) -> [Self] {
-        var finishedCount = 0
+    static func distribution(books: [Book]) -> [Self] {
+        var categorizedCount = 0
         var weights: [Category: Double] = [:]
 
-        for book in books where book.readingStatus == .finished {
-            if let interval {
-                guard let finishedAt = book.finishedReadingAt,
-                      finishedAt >= interval.start, finishedAt < interval.end else { continue }
-            }
-
-            finishedCount += 1
+        for book in books {
             let genres = Set(book.genres)
-            if genres.isEmpty {
-                weights[.unclassified, default: 0] += 1
-            } else {
-                let weight = 1 / Double(genres.count)
-                for genre in genres { weights[.genre(genre), default: 0] += weight }
-            }
+            guard !genres.isEmpty else { continue }
+            categorizedCount += 1
+            let weight = 1 / Double(genres.count)
+            for genre in genres { weights[.genre(genre), default: 0] += weight }
         }
 
-        let ranked = weights.map { Self(category: $0.key, fraction: $0.value / Double(finishedCount)) }
+        let ranked = weights.map { Self(category: $0.key, fraction: $0.value / Double(categorizedCount)) }
             .sorted { first, second in
                 if first.fraction != second.fraction { return first.fraction > second.fraction }
                 return first.category.name.localizedStandardCompare(second.category.name) == .orderedAscending
@@ -51,14 +41,13 @@ struct FinishedGenreShare: Identifiable {
     }
 }
 
-struct FinishedGenresChart: View {
+struct StatsGenresChart: View {
     let books: [Book]
-    let interval: DateInterval?
 
     var body: some View {
-        let shares = FinishedGenreShare.distribution(books: books, interval: interval)
+        let shares = StatsGenreShare.distribution(books: books)
         if shares.isEmpty {
-            Text(interval == nil ? "No finished books yet." : "No books finished in this period.")
+            Text("No genre data for these books.")
                 .font(.subheadline)
                 .foregroundStyle(AppPalette.secondaryText)
         } else {
@@ -90,7 +79,7 @@ struct FinishedGenresChart: View {
         }
     }
 
-    private func pie(_ shares: [FinishedGenreShare]) -> some View {
+    private func pie(_ shares: [StatsGenreShare]) -> some View {
         var start = 0.0
         let slices = shares.enumerated().map { index, share in
             let end = index == shares.count - 1 ? 1 : start + share.fraction
@@ -106,21 +95,19 @@ struct FinishedGenresChart: View {
         }
     }
 
-    private func color(for share: FinishedGenreShare, in shares: [FinishedGenreShare]) -> Color {
+    private func color(for share: StatsGenreShare, in shares: [StatsGenreShare]) -> Color {
         AppPalette.statsChartColor(at: shares.firstIndex { $0.id == share.id } ?? 0)
     }
 }
 
-struct FinishedMoodShare: Identifiable {
+struct StatsMoodShare: Identifiable {
     enum Category: Hashable {
         case mood(String)
-        case unclassified
         case others
 
         var name: String {
             switch self {
             case .mood(let mood): mood.capitalized
-            case .unclassified: "Unclassified"
             case .others: "Others"
             }
         }
@@ -131,27 +118,19 @@ struct FinishedMoodShare: Identifiable {
 
     var id: Category { category }
 
-    static func distribution(books: [Book], interval: DateInterval?) -> [Self] {
-        var finishedCount = 0
+    static func distribution(books: [Book]) -> [Self] {
+        var categorizedCount = 0
         var weights: [Category: Double] = [:]
 
-        for book in books where book.readingStatus == .finished {
-            if let interval {
-                guard let finishedAt = book.finishedReadingAt,
-                      finishedAt >= interval.start, finishedAt < interval.end else { continue }
-            }
-
-            finishedCount += 1
+        for book in books {
             let moods = Set(BookDetailsText.hardcoverMoods(book.hardcoverMoods ?? []).map { $0.lowercased() })
-            if moods.isEmpty {
-                weights[.unclassified, default: 0] += 1
-            } else {
-                let weight = 1 / Double(moods.count)
-                for mood in moods { weights[.mood(mood), default: 0] += weight }
-            }
+            guard !moods.isEmpty else { continue }
+            categorizedCount += 1
+            let weight = 1 / Double(moods.count)
+            for mood in moods { weights[.mood(mood), default: 0] += weight }
         }
 
-        let ranked = weights.map { Self(category: $0.key, fraction: $0.value / Double(finishedCount)) }
+        let ranked = weights.map { Self(category: $0.key, fraction: $0.value / Double(categorizedCount)) }
             .sorted { first, second in
                 if first.fraction != second.fraction { return first.fraction > second.fraction }
                 return first.category.name.localizedStandardCompare(second.category.name) == .orderedAscending
@@ -162,14 +141,13 @@ struct FinishedMoodShare: Identifiable {
     }
 }
 
-struct FinishedMoodsChart: View {
+struct StatsMoodsChart: View {
     let books: [Book]
-    let interval: DateInterval?
 
     var body: some View {
-        let shares = FinishedMoodShare.distribution(books: books, interval: interval)
+        let shares = StatsMoodShare.distribution(books: books)
         if shares.isEmpty {
-            Text(interval == nil ? "No finished books yet." : "No books finished in this period.")
+            Text("No mood data for these books.")
                 .font(.subheadline)
                 .foregroundStyle(AppPalette.secondaryText)
         } else {
@@ -201,7 +179,7 @@ struct FinishedMoodsChart: View {
         }
     }
 
-    private func pie(_ shares: [FinishedMoodShare]) -> some View {
+    private func pie(_ shares: [StatsMoodShare]) -> some View {
         var start = 0.0
         let slices = shares.enumerated().map { index, share in
             let end = index == shares.count - 1 ? 1 : start + share.fraction
@@ -217,7 +195,7 @@ struct FinishedMoodsChart: View {
         }
     }
 
-    private func color(for share: FinishedMoodShare, in shares: [FinishedMoodShare]) -> Color {
+    private func color(for share: StatsMoodShare, in shares: [StatsMoodShare]) -> Color {
         AppPalette.statsChartColor(at: shares.firstIndex { $0.id == share.id } ?? 0)
     }
 }

@@ -3,6 +3,7 @@ import SwiftUI
 struct YearlyReadingHeatMap: View {
     let year: DateInterval
     let database: AppDatabase
+    let status: ReadingStatus?
 
     @Environment(\.calendar) private var calendar
     @State private var dailySeconds: [Date: TimeInterval] = [:]
@@ -29,7 +30,8 @@ struct YearlyReadingHeatMap: View {
         }
         .task {
             do {
-                for try await seconds in database.observeDailyReadingTime(in: year, calendar: calendar) {
+                for try await seconds in database.observeDailyReadingTime(in: year, calendar: calendar,
+                                                                          status: status) {
                     dailySeconds = seconds
                 }
             } catch {

@@ -274,6 +274,9 @@ final class AppDatabase: Sendable {
         migrator.registerMigration("v23-personal-rating-date") { db in
             try db.alter(table: "book") { $0.add(column: "personalRatingUpdatedAt", .datetime) }
         }
+        migrator.registerMigration("v24-did-not-finish-date") { db in
+            try db.alter(table: "book") { $0.add(column: "didNotFinishAt", .datetime) }
+        }
         return migrator
     }
 
@@ -383,16 +386,19 @@ final class AppDatabase: Sendable {
         .values(in: writer)
     }
 
-    func observeReadingTotals(in interval: DateInterval?) -> AsyncValueObservation<ReadingTotals> {
+    func observeReadingTotals(in interval: DateInterval?, status: ReadingStatus? = nil) -> AsyncValueObservation<ReadingTotals> {
         ValueObservation.tracking { db in
             try ReadingTotals.fetchAll(db, sql: """
-                WITH period AS (SELECT ? AS startSeconds, ? AS endSeconds, ? AS startDate, ? AS endDate),
+                WITH period AS (SELECT ? AS startSeconds, ? AS endSeconds, ? AS startDate, ? AS endDate,
+                                       ? AS selectedStatus),
                 reading AS (
                     SELECT min(endedAt, coalesce(endSeconds, endedAt))
                            - max(startedAt, coalesce(startSeconds, startedAt)) AS seconds,
                            endedAt - startedAt AS intervalSeconds, progressAdvanced, pageCount
                     FROM readingInterval JOIN book ON book.id = readingInterval.bookId CROSS JOIN period
-                    WHERE endedAt > startedAt AND (startSeconds IS NULL OR (startedAt < endSeconds AND endedAt > startSeconds))
+                    WHERE endedAt > startedAt
+                        AND (selectedStatus IS NULL OR book.readingStatus = selectedStatus)
+                        AND (startSeconds IS NULL OR (startedAt < endSeconds AND endedAt > startSeconds))
                 ), completed AS (
                     SELECT COUNT(*) AS booksRead,
                            AVG(CASE WHEN startedReadingAt <= finishedReadingAt
@@ -407,7 +413,7 @@ final class AppDatabase: Sendable {
                        (SELECT averageFinishSeconds FROM completed) AS averageFinishSeconds
                 FROM reading
                 """, arguments: [interval?.start.timeIntervalSince1970, interval?.end.timeIntervalSince1970,
-                                  interval?.start, interval?.end, ReadingStatus.finished])[0]
+                                  interval?.start, interval?.end, status, ReadingStatus.finished])[0]
         }
         .values(in: writer)
     }
@@ -423,9 +429,11 @@ final class AppDatabase: Sendable {
         .values(in: writer)
     }
 
-    func observeDailyMostReadBooks(in interval: DateInterval, calendar: Calendar) -> AsyncValueObservation<[Date: String]> {
+    func observeDailyMostReadBooks(in interval: DateInterval, calendar: Calendar, status: ReadingStatus? = nil)
+        -> AsyncValueObservation<[Date: String]> {
         ValueObservation.tracking { db in
-            try Self.dailyReadingSeconds(db, in: interval, calendar: calendar).compactMapValues { secondsByBook in
+            try Self.dailyReadingSeconds(db, in: interval, calendar: calendar, status: status)
+                .compactMapValues { secondsByBook in
                 secondsByBook.max { first, second in
                     if first.value == second.value { return first.key > second.key }
                     return first.value < second.value
@@ -435,19 +443,24 @@ final class AppDatabase: Sendable {
         .values(in: writer)
     }
 
-    func observeDailyReadingTime(in interval: DateInterval, calendar: Calendar) -> AsyncValueObservation<[Date: TimeInterval]> {
+    func observeDailyReadingTime(in interval: DateInterval, calendar: Calendar, status: ReadingStatus? = nil)
+        -> AsyncValueObservation<[Date: TimeInterval]> {
         ValueObservation.tracking { db in
-            try Self.dailyReadingSeconds(db, in: interval, calendar: calendar).mapValues { $0.values.reduce(0, +) }
+            try Self.dailyReadingSeconds(db, in: interval, calendar: calendar, status: status)
+                .mapValues { $0.values.reduce(0, +) }
         }
         .values(in: writer)
     }
 
-    func observeReadingTimeOfDay(in period: DateInterval, calendar: Calendar) -> AsyncValueObservation<ReadingTimeOfDayStats> {
+    func observeReadingTimeOfDay(in period: DateInterval, calendar: Calendar, status: ReadingStatus? = nil)
+        -> AsyncValueObservation<ReadingTimeOfDayStats> {
         ValueObservation.tracking { db in
             let rows = try Row.fetchCursor(db, sql: """
-                SELECT bookId, startedAt, endedAt, sessionId FROM readingInterval
+                SELECT bookId, startedAt, endedAt, sessionId
+                FROM readingInterval JOIN book ON book.id = readingInterval.bookId
+                WHERE ? IS NULL OR book.readingStatus = ?
                 ORDER BY bookId, endedAt
-                """)
+                """, arguments: [status, status])
             var stats = ReadingTimeOfDayStats()
             var bookID: String?
             var sessions: [String: ReadingTimeOfDayStats.Session] = [:]
@@ -504,12 +517,15 @@ final class AppDatabase: Sendable {
         .values(in: writer)
     }
 
-    private static func dailyReadingSeconds(_ db: Database, in interval: DateInterval, calendar: Calendar) throws
+    private static func dailyReadingSeconds(_ db: Database, in interval: DateInterval, calendar: Calendar,
+                                            status: ReadingStatus? = nil) throws
         -> [Date: [String: TimeInterval]] {
         let rows = try Row.fetchCursor(db, sql: """
-            SELECT bookId, startedAt, endedAt FROM readingInterval
-            WHERE startedAt < ? AND endedAt > ?
-            """, arguments: [interval.end.timeIntervalSince1970, interval.start.timeIntervalSince1970])
+            SELECT bookId, startedAt, endedAt
+            FROM readingInterval JOIN book ON book.id = readingInterval.bookId
+            WHERE startedAt < ? AND endedAt > ? AND (? IS NULL OR book.readingStatus = ?)
+            """, arguments: [interval.end.timeIntervalSince1970, interval.start.timeIntervalSince1970,
+                              status, status])
 
         var dailySeconds: [Date: [String: TimeInterval]] = [:]
         while let row = try rows.next() {
@@ -543,14 +559,15 @@ final class AppDatabase: Sendable {
             let date = Date()
             let startedAt = status == .reading ? date : nil
             let finishedAt = status == .finished ? date : nil
+            let didNotFinishAt = status == .dnf ? date : nil
             for id in bookIDs {
                 try db.execute(
                     sql: """
                         UPDATE book SET readingStatus = ?, startedReadingAt = COALESCE(startedReadingAt, ?),
-                                        finishedReadingAt = ?
+                                        finishedReadingAt = ?, didNotFinishAt = ?
                         WHERE id = ? AND readingStatus <> ?
                         """,
-                    arguments: [status, startedAt, finishedAt, id, status]
+                    arguments: [status, startedAt, finishedAt, didNotFinishAt, id, status]
                 )
                 if status == .finished, bookIDs.count == 1, db.changesCount > 0 {
                     return try Book.fetchOne(db, key: id)
