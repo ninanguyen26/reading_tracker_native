@@ -32,6 +32,7 @@ struct LibraryView: View {
     private enum Route: Hashable {
         case reader(String, initialLocation: Locator? = nil)
         case details(String, fromReader: Bool)
+        case author(String)
         case genre(BookGenre)
         case mood(BookMood, isSurprise: Bool)
     }
@@ -208,6 +209,8 @@ struct LibraryView: View {
                     path.removeAll()
                 } onOpenBook: { id in
                     path.append(.details(id, fromReader: false))
+                } onOpenAuthor: { author in
+                    path.append(.author(author))
                 } onOpenGenre: { genre in
                     path.append(.genre(genre))
                 } onOpenLocation: { location in
@@ -220,6 +223,8 @@ struct LibraryView: View {
                     }
                 }
             }
+        case .author(let author):
+            authorBooks(author)
         case .genre(let genre):
             genreBooks(genre)
         case .mood(let mood, let isSurprise):
@@ -227,7 +232,7 @@ struct LibraryView: View {
         }
     }
 
-    private struct GenreResults<Content: View>: View {
+    private struct FilteredResults<Content: View>: View {
         @State private var query = ""
         @FocusState private var searchFocused: Bool
         @ViewBuilder let content: (Binding<String>, FocusState<Bool>.Binding) -> Content
@@ -237,8 +242,43 @@ struct LibraryView: View {
         }
     }
 
+    private func authorBooks(_ author: String) -> some View {
+        FilteredResults { query, focus in
+            let books = model.books.filter {
+                $0.author.trimmingCharacters(in: .whitespacesAndNewlines)
+                    .localizedCaseInsensitiveCompare(author.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
+            }
+            let matches = books.matching(query.wrappedValue).sorted(by: model.sort)
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    searchField(query: query, focus: focus)
+                    sortMenu(isWishlist: false, disabled: books.isEmpty)
+                }
+                .modifier(LibrarySearchRowSpacing())
+
+                ScrollView {
+                    if matches.isEmpty {
+                        Text(books.isEmpty ? "No books by this author." : "No books match “\(query.wrappedValue)”.")
+                            .foregroundStyle(AppPalette.secondaryText)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 40)
+                    }
+                    bookResults(matches, allowsSelection: false)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .accessibilityIdentifier("author-results")
+            }
+        }
+        .background(AppPalette.background)
+        .foregroundStyle(AppPalette.text)
+        .toolbarBackground(AppPalette.background, for: .navigationBar)
+        .navigationTitle(author)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+    }
+
     private func genreBooks(_ genre: BookGenre) -> some View {
-        GenreResults { query, focus in
+        FilteredResults { query, focus in
             let books = model.books.filter { $0.genres.contains(genre) }
             let matches = books.matching(query.wrappedValue).sorted(by: model.sort)
             VStack(spacing: 0) {

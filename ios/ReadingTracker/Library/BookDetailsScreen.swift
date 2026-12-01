@@ -9,6 +9,7 @@ struct BookDetailsScreen: View {
     let onRead: () -> Void
     let onDeleted: () -> Void
     let onOpenBook: (String) -> Void
+    let onOpenAuthor: (String) -> Void
     let onOpenGenre: (BookGenre) -> Void
     let onOpenLocation: (Locator) -> Void
     @EnvironmentObject private var environment: AppEnvironment
@@ -38,7 +39,8 @@ struct BookDetailsScreen: View {
 
     init(book: Book, coverURL: URL?, fromReader: Bool, libraryBooks: [Book],
          onRead: @escaping () -> Void, onDeleted: @escaping () -> Void, onOpenBook: @escaping (String) -> Void,
-         onOpenGenre: @escaping (BookGenre) -> Void, onOpenLocation: @escaping (Locator) -> Void) {
+         onOpenAuthor: @escaping (String) -> Void, onOpenGenre: @escaping (BookGenre) -> Void,
+         onOpenLocation: @escaping (Locator) -> Void) {
         _book = State(initialValue: book)
         self.coverURL = coverURL
         self.fromReader = fromReader
@@ -46,6 +48,7 @@ struct BookDetailsScreen: View {
         self.onRead = onRead
         self.onDeleted = onDeleted
         self.onOpenBook = onOpenBook
+        self.onOpenAuthor = onOpenAuthor
         self.onOpenGenre = onOpenGenre
         self.onOpenLocation = onOpenLocation
     }
@@ -356,9 +359,13 @@ struct BookDetailsScreen: View {
                 bookTitle
                 if !book.author.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                    book.author != "Unknown author" {
-                    Text(book.author)
-                        .font(.subheadline)
-                        .foregroundStyle(AppPalette.secondaryText)
+                    Button { onOpenAuthor(book.author) } label: {
+                        Text(book.author)
+                            .font(.subheadline)
+                            .foregroundStyle(AppPalette.secondaryText)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("View books by \(book.author)")
                 }
                 personalRatingControl
             }
