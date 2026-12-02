@@ -73,6 +73,7 @@
 		CD3C7913964A3EEB6231FDBA /* SearchSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63C0D5879E2D17585696C5BA /* SearchSheet.swift */; };
 		CD3CAD20056D94049289F5CF /* ReadiumShared in Frameworks */ = {isa = PBXBuildFile; productRef = 3E13AAA7A8B9A483A82E3420 /* ReadiumShared */; };
 		CE166E4D654F6B2BD26D2E7D /* BookImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EB3817AC228D77744AE5232 /* BookImporter.swift */; };
+		CE3D75C5AA46027880E7D262 /* HomeReadingStreak.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68AE635F1338B3EFF2791F9D /* HomeReadingStreak.swift */; };
 		CF27BC7AC13122FD79BB3863 /* EPUBReadingTime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 225DA624558810958A741D39 /* EPUBReadingTime.swift */; };
 		D1C466155F3BE96B8CACF498 /* DiscoverCatalog.json in Resources */ = {isa = PBXBuildFile; fileRef = FE01D31314B923CA4AF7E38A /* DiscoverCatalog.json */; };
 		D2B19B4173E4633FFC7ED3CC /* ReaderHostViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1695BAA4F5507C78D653B96 /* ReaderHostViewController.swift */; };
@@ -149,6 +150,7 @@
 		642A2B8DAC3D3E23FE97EBA7 /* HighlightSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HighlightSheet.swift; sourceTree = "<group>"; };
 		6629039C3BC108B660934246 /* LibraryStatsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryStatsView.swift; sourceTree = "<group>"; };
 		6661604D5FBFB26E9D30EFEB /* AppEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppEnvironment.swift; sourceTree = "<group>"; };
+		68AE635F1338B3EFF2791F9D /* HomeReadingStreak.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeReadingStreak.swift; sourceTree = "<group>"; };
 		6B7378156BDF0FF8A0210492 /* OpenLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenLibrary.swift; sourceTree = "<group>"; };
 		7176BC0FD8ACB38DFB26F3F4 /* DebugFixtures */ = {isa = PBXFileReference; lastKnownFileType = folder; name = DebugFixtures; path = ReadingTracker/Resources/DebugFixtures; sourceTree = SOURCE_ROOT; };
 		7CC13C39FF13984A87B75E7F /* AppDatabase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDatabase.swift; sourceTree = "<group>"; };
@@ -273,6 +275,7 @@
 				A7B92E4D2A90EFF017F072CB /* BookJournal.swift */,
 				1FCDC5F974D9FD2DE47C7884 /* HomeDiscoverSection.swift */,
 				7D25F0AC69A1CDABBA3E9144 /* HomeMoodSection.swift */,
+				68AE635F1338B3EFF2791F9D /* HomeReadingStreak.swift */,
 				A91BF8E5587180FD64A35BA0 /* LibraryModel.swift */,
 				14D1D70729B59C9A3A81DF98 /* LibraryView.swift */,
 				3061A21A2C74B1BE7D5A249E /* ManageBookShelvesSheet.swift */,
@@ -558,6 +561,7 @@
 				68B7108628DD6F20A416FF62 /* HighlightSheet.swift in Sources */,
 				BF4DF0B0D44C488B320572F1 /* HomeDiscoverSection.swift in Sources */,
 				D2B30CB44476684305E965DB /* HomeMoodSection.swift in Sources */,
+				CE3D75C5AA46027880E7D262 /* HomeReadingStreak.swift in Sources */,
 				8E25A179AAE37A10743012D0 /* HomeRecommendations.swift in Sources */,
 				FD2397DE38DA596121B4DA64 /* JournalEntry.swift in Sources */,
 				EBC9CEA0FADAE6A272B1B4A3 /* LibraryModel.swift in Sources */,

@@ -776,6 +776,45 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(totals, [start: 140, nextDay: 75])
     }
 
+    func testReadingStreakRequiresOneMinuteAndIncludesToday() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let today = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 12)))
+        let start = calendar.startOfDay(for: today)
+        let yesterday = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: start))
+        let twoDaysAgo = try XCTUnwrap(calendar.date(byAdding: .day, value: -2, to: start))
+
+        let streak = ReadingStreakSummary.calculate(
+            dailySeconds: [start: 60, yesterday: 90, twoDaysAgo: 59],
+            now: today,
+            calendar: calendar
+        )
+
+        XCTAssertEqual(streak.currentDays, 2)
+        XCTAssertTrue(streak.hasReadToday)
+        XCTAssertEqual(streak.recentDays.count, 7)
+        XCTAssertEqual(streak.recentDays.suffix(3).map(\.isComplete), [false, true, true])
+    }
+
+    func testReadingStreakRemainsActiveUntilEndOfToday() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: -5 * 3_600))
+        let today = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 8)))
+        let start = calendar.startOfDay(for: today)
+        let yesterday = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: start))
+        let twoDaysAgo = try XCTUnwrap(calendar.date(byAdding: .day, value: -2, to: start))
+
+        let streak = ReadingStreakSummary.calculate(
+            dailySeconds: [yesterday: 60, twoDaysAgo: 120],
+            now: today,
+            calendar: calendar
+        )
+
+        XCTAssertEqual(streak.currentDays, 2)
+        XCTAssertFalse(streak.hasReadToday)
+        XCTAssertFalse(try XCTUnwrap(streak.recentDays.last).isComplete)
+    }
+
     func testReadingStatsFilterActivityByCurrentStatus() async throws {
         let reading = try await importer.importBook(from: fixture("sample", "pdf"))
         let dnf = try await importer.importBook(from: fixture("sample", "epub"))

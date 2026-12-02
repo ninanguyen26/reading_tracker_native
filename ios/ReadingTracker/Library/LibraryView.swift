@@ -64,13 +64,6 @@ struct LibraryView: View {
     var body: some View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
-                if selectedTab == .home {
-                    Text("Home")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity, minHeight: 30)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("home-title")
-                }
                 rootContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .clipped()
@@ -392,22 +385,27 @@ struct LibraryView: View {
 
         return GeometryReader { geometry in
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 15) {
                     importStatus
+                    HomeReadingStreak(database: model.environment.database)
                     if !books.isEmpty {
-                        Text("Continue Reading")
-                            .font(.system(.title2, design: .serif).weight(.semibold))
-                            .accessibilityAddTraits(.isHeader)
-                        continueReadingRow(books, width: geometry.size.width - 2 * inset)
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Continue Reading")
+                                .font(.system(.title2, design: .serif).weight(.semibold))
+                                .accessibilityAddTraits(.isHeader)
+                            continueReadingRow(books, width: geometry.size.width - 2 * inset)
+                        }
                     } else if model.loaded && model.importing.isEmpty {
                         if model.books.isEmpty {
                             EmptyLibraryView { showingImporter = true }
                         } else {
-                            Text("Nothing in progress")
-                                .font(.system(.title2, design: .serif).weight(.semibold))
-                                .accessibilityAddTraits(.isHeader)
-                            Button("Browse Library") { selectedTab = .library }
-                                .buttonStyle(AppPrimaryButtonStyle())
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("Nothing in progress")
+                                    .font(.system(.title2, design: .serif).weight(.semibold))
+                                    .accessibilityAddTraits(.isHeader)
+                                Button("Browse Library") { selectedTab = .library }
+                                    .buttonStyle(AppPrimaryButtonStyle())
+                            }
                         }
                     }
                     if model.loaded {

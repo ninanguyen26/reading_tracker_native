@@ -7,32 +7,34 @@ struct HomeMoodSection: View {
     @AppStorage("home-discover-feedback-books") private var storedFeedbackBooks = Data()
     @State private var similarMoods: [BookMood] = []
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
-
     var body: some View {
         let feedback = (try? JSONDecoder().decode([Int: RecommendationFeedback].self, from: storedFeedback)) ?? [:]
         let feedbackBooks = (try? JSONDecoder().decode([Int: RecommendationCandidate].self, from: storedFeedbackBooks)) ?? [:]
         let seeds = HomeRecommendations.seeds(library: library, feedback: feedback, feedbackBooks: feedbackBooks)
         let moods = HomeRecommendations.orderedMoods(library: library, similarMoods: similarMoods)
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             Text("In the mood for…")
                 .font(.system(.title2, design: .serif).weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
-            LazyVGrid(columns: columns, spacing: 8) {
-                ForEach(moods, id: \.self) { mood in
-                    moodChip(mood.rawValue, emoji: emoji(for: mood)) {
-                        openMood(mood, false)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 8) {
+                    ForEach(moods, id: \.self) { mood in
+                        moodChip(mood.rawValue, emoji: emoji(for: mood)) {
+                            openMood(mood, false)
+                        }
+                        .accessibilityIdentifier("mood-chip-\(mood.rawValue)")
                     }
-                    .accessibilityIdentifier("mood-chip-\(mood.rawValue)")
-                }
-                moodChip("surprise me", emoji: "🎲") {
-                    if let mood = moods.randomElement() {
-                        openMood(mood, true)
+                    moodChip("surprise me", emoji: "🎲") {
+                        if let mood = moods.randomElement() {
+                            openMood(mood, true)
+                        }
                     }
+                    .accessibilityIdentifier("mood-chip-surprise")
+                    .accessibilityHint("Picks a mood for you")
                 }
-                .accessibilityIdentifier("mood-chip-surprise")
-                .accessibilityHint("Picks a mood for you")
+                .padding(.vertical, 2)
             }
+            .accessibilityIdentifier("mood-chips")
         }
         .task(id: seeds) {
             guard !seeds.isEmpty else {
@@ -53,7 +55,7 @@ struct HomeMoodSection: View {
 
     private func moodChip(_ title: String, emoji: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 3) {
+            HStack(spacing: 6) {
                 Text(emoji)
                     .font(.body)
                     .accessibilityHidden(true)
@@ -62,15 +64,14 @@ struct HomeMoodSection: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             }
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 4)
-            .padding(.vertical, 6)
-            .frame(maxWidth: .infinity, minHeight: 52)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
             .foregroundStyle(AppPalette.text)
             .background(AppPalette.secondarySurface, in: RoundedRectangle(cornerRadius: 12))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private func emoji(for mood: BookMood) -> String {

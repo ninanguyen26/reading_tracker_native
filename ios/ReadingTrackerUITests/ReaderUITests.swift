@@ -83,7 +83,8 @@ final class ReaderUITests: XCTestCase {
         app.buttons["Clear Search"].tap()
 
         app.buttons["tab-home"].tap()
-        XCTAssertTrue(app.staticTexts["home-title"].exists)
+        XCTAssertFalse(app.staticTexts["home-title"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["home-reading-streak"].waitForExistence(timeout: 5))
         XCTAssertFalse(book(epubTitle, in: app).exists)
         app.buttons["Browse Library"].tap()
         XCTAssertTrue(book(epubTitle, in: app).exists)
@@ -131,7 +132,7 @@ final class ReaderUITests: XCTestCase {
         waitForProgress(in: app, matching: "Page 2 of .*")
         goBack(in: app)
         homeTab.tap()
-        XCTAssertLessThanOrEqual(app.staticTexts["home-title"].frame.height, 32)
+        XCTAssertFalse(app.staticTexts["home-title"].exists)
         let home = app.scrollViews["home-scroll"]
         XCTAssertLessThanOrEqual(home.frame.maxY, homeTab.frame.minY)
         let resume = book(pdfTitle, in: app)
