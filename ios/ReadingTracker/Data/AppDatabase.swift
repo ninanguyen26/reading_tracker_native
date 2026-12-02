@@ -615,6 +615,24 @@ final class AppDatabase: Sendable {
         }
     }
 
+    func setStartedReadingAt(_ date: Date?, for bookID: String) async throws {
+        try await writer.write { db in
+            try db.execute(
+                sql: "UPDATE book SET startedReadingAt = ? WHERE id = ?",
+                arguments: [date, bookID]
+            )
+        }
+    }
+
+    func setFinishedReadingAt(_ date: Date?, for bookID: String) async throws {
+        try await writer.write { db in
+            try db.execute(
+                sql: "UPDATE book SET finishedReadingAt = ? WHERE id = ?",
+                arguments: [date, bookID]
+            )
+        }
+    }
+
     // MARK: Wishlist
 
     func isWishlisted(_ bookID: Int) async throws -> Bool {

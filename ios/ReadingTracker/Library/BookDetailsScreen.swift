@@ -652,14 +652,24 @@ private struct BookReadingActivity: View {
     @EnvironmentObject private var environment: AppEnvironment
     @State private var activity: ReadingActivity?
     @State private var loadFailed = false
+    @State private var editingStartDate = false
+    @State private var editingFinishDate = false
+    @State private var pendingStartDate: Date = .now
+    @State private var pendingFinishDate: Date = .now
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 2)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             LazyVGrid(columns: columns, spacing: 10) {
-                metricCard("Start date", value: dateLabel(book.startedReadingAt))
-                metricCard("Finish date", value: dateLabel(book.finishedReadingAt))
+                editableDateCard("Start date", date: book.startedReadingAt) {
+                    pendingStartDate = book.startedReadingAt ?? .now
+                    editingStartDate = true
+                }
+                editableDateCard("Finish date", date: book.finishedReadingAt) {
+                    pendingFinishDate = book.finishedReadingAt ?? .now
+                    editingFinishDate = true
+                }
                 metricCard("Sessions", value: Text(activity?.sessions.formatted() ?? "—"))
                 metricCard("Avg. session length", value: durationLabel(activity?.averageSessionSeconds))
                 metricCard("Reading speed", value: speedLabel(activity?.pagesPerMinute(pageCount: book.pageCount)))
@@ -669,6 +679,20 @@ private struct BookReadingActivity: View {
                 Text("Couldn’t load reading activity.")
                     .font(.subheadline)
                     .foregroundStyle(AppPalette.error)
+            }
+        }
+        .sheet(isPresented: $editingStartDate) {
+            DateEditSheet(title: "Start date", date: $pendingStartDate, allowClear: book.startedReadingAt != nil) {
+                Task { try? await environment.database.setStartedReadingAt(pendingStartDate, for: book.id) }
+            } onClear: {
+                Task { try? await environment.database.setStartedReadingAt(nil, for: book.id) }
+            }
+        }
+        .sheet(isPresented: $editingFinishDate) {
+            DateEditSheet(title: "Finish date", date: $pendingFinishDate, allowClear: book.finishedReadingAt != nil) {
+                Task { try? await environment.database.setFinishedReadingAt(pendingFinishDate, for: book.id) }
+            } onClear: {
+                Task { try? await environment.database.setFinishedReadingAt(nil, for: book.id) }
             }
         }
         .task(id: book.id) {
@@ -682,6 +706,25 @@ private struct BookReadingActivity: View {
                 if !Task.isCancelled { loadFailed = true }
             }
         }
+    }
+
+    private func editableDateCard(_ title: String, date: Date?, onEdit: @escaping () -> Void) -> some View {
+        ZStack(alignment: .topTrailing) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title)
+                    .font(.caption)
+                    .foregroundStyle(AppPalette.secondaryText)
+                dateLabel(date).font(.subheadline.weight(.semibold))
+            }
+            .frame(maxWidth: .infinity, minHeight: 40, alignment: .topLeading)
+            Button(action: onEdit) {
+                Image(systemName: "pencil")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(AppPalette.secondaryText)
+            }
+            .buttonStyle(.plain)
+        }
+        .detailsCard(padding: 12)
     }
 
     private func metricCard(_ title: String, value: Text) -> some View {
@@ -1227,4 +1270,42 @@ enum BookDetailsText {
         "library binding", "a novel", "unknown", "n a", "not available", "no description",
         "no description available", "description unavailable", "none", "null"
     ]
+}
+
+private struct DateEditSheet: View {
+    let title: String
+    @Binding var date: Date
+    let allowClear: Bool
+    let onSave: () -> Void
+    let onClear: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            DatePicker(title, selection: $date, displayedComponents: .date)
+                .datePickerStyle(.graphical)
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { dismiss() }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Save") {
+                            onSave()
+                            dismiss()
+                        }
+                    }
+                    if allowClear {
+                        ToolbarItem(placement: .bottomBar) {
+                            Button("Clear date", role: .destructive) {
+                                onClear()
+                                dismiss()
+                            }
+                        }
+                    }
+                }
+        }
+        .presentationDetents([.medium])
+    }
 }
