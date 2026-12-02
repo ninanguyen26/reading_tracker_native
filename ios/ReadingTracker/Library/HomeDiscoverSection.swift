@@ -2,6 +2,7 @@ import SwiftUI
 
 struct HomeDiscoverSection: View {
     let library: [Book]
+    let seeMore: () -> Void
     @EnvironmentObject private var environment: AppEnvironment
     @AppStorage("home-discover-feedback") private var storedFeedback = Data()
     @AppStorage("home-discover-feedback-books") private var storedFeedbackBooks = Data()
@@ -53,11 +54,10 @@ struct HomeDiscoverSection: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 if nextOffset != nil && !loadFailed && !picks.isEmpty {
-                    Button("More picks") { loadAttempt += 1 }
+                    Button("See more", action: seeMore)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(AppPalette.accent)
                         .frame(minHeight: 44)
-                        .disabled(loading)
                 }
             }
             if let undo {
@@ -104,7 +104,7 @@ struct HomeDiscoverSection: View {
             } else if loading || wishlist == nil {
                 ProgressView().accessibilityLabel("Loading Discover")
             } else if picks.isEmpty, nextOffset != nil {
-                Button("More picks") { loadAttempt += 1 }
+                Button("See more", action: seeMore)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(AppPalette.accent)
             } else if picks.isEmpty {
@@ -226,5 +226,160 @@ struct HomeDiscoverSection: View {
         visibleIDs = dismissal.previousRow
         storedFeedback = (try? JSONEncoder().encode(updated)) ?? Data()
         undo = nil
+    }
+}
+
+struct DiscoverBooksScreen: View {
+    let library: [Book]
+
+    @EnvironmentObject private var environment: AppEnvironment
+    @AppStorage("home-discover-feedback") private var storedFeedback = Data()
+    @AppStorage("home-discover-feedback-books") private var storedFeedbackBooks = Data()
+    @State private var wishlist: [DiscoveryBook]?
+    @State private var wishlistFailed = false
+    @State private var wishlistRetry = 0
+    @State private var candidates: [RecommendationCandidate] = []
+    @State private var nextOffset: Int? = 0
+    @State private var request: Request? = Request(offset: 0)
+    @State private var failedRequest: Request?
+    @State private var preview: HomeRecommendation?
+
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
+
+    private struct Request: Equatable {
+        let offset: Int
+        var attempt = UUID()
+    }
+
+    private var feedback: [Int: RecommendationFeedback] {
+        (try? JSONDecoder().decode([Int: RecommendationFeedback].self, from: storedFeedback)) ?? [:]
+    }
+
+    private var feedbackBooks: [Int: RecommendationCandidate] {
+        (try? JSONDecoder().decode([Int: RecommendationCandidate].self, from: storedFeedbackBooks)) ?? [:]
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                if wishlistFailed {
+                    Button("Try again") { wishlistRetry += 1 }
+                } else if let wishlist {
+                    let picks = HomeRecommendations.ranked(
+                        candidates: candidates, library: library, wishlist: wishlist,
+                        feedback: feedback, feedbackBooks: feedbackBooks
+                    )
+                    LazyVGrid(columns: columns, spacing: 12) {
+                        ForEach(picks) { pick in
+                            Button { preview = pick } label: {
+                                DiscoveryCover(book: pick.book)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(pick.book.title)
+                            .accessibilityIdentifier("discover-all-cover-\(pick.id)")
+                            .onAppear {
+                                guard pick.id == picks.last?.id, request == nil, failedRequest == nil,
+                                      let nextOffset else { return }
+                                request = Request(offset: nextOffset)
+                            }
+                        }
+                    }
+                    if picks.isEmpty, request == nil, failedRequest == nil {
+                        if let nextOffset {
+                            ProgressView()
+                                .accessibilityLabel("Finding more Discover picks")
+                                .onAppear { request = Request(offset: nextOffset) }
+                        } else {
+                            Text("No more picks right now.")
+                                .font(.subheadline)
+                                .foregroundStyle(AppPalette.secondaryText)
+                        }
+                    }
+                }
+                if request != nil || (wishlist == nil && !wishlistFailed && failedRequest == nil) {
+                    ProgressView().accessibilityLabel("Loading more Discover picks")
+                } else if let failure = failedRequest {
+                    VStack(spacing: 8) {
+                        Text("Couldn’t load Discover picks.").foregroundStyle(AppPalette.secondaryText)
+                        Button("Try again") {
+                            failedRequest = nil
+                            request = Request(offset: failure.offset)
+                        }
+                    }
+                    .font(.subheadline)
+                }
+            }
+            .padding()
+            .frame(maxWidth: .infinity)
+        }
+        .accessibilityIdentifier("discover-all-scroll")
+        .background(AppPalette.background)
+        .navigationTitle("Discover")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .sheet(item: $preview) { pick in
+            DiscoveryBookPreview(
+                book: pick.book,
+                recommendationReason: pick.reason,
+                likedRecommendation: feedback[pick.id] == .moreLikeThis
+            ) { action in
+                apply(action, to: pick)
+            }
+        }
+        .task(id: request) {
+            guard let work = request else { return }
+            await load(work)
+        }
+        .task(id: wishlistRetry) {
+            wishlistFailed = false
+            do {
+                for try await books in environment.database.observeWishlist() {
+                    wishlist = books
+                }
+            } catch {
+                if !Task.isCancelled { wishlistFailed = true }
+            }
+        }
+    }
+
+    private func load(_ work: Request) async {
+        do {
+            let taste = HomeRecommendations.discoveryTaste(
+                library: library, feedback: feedback, feedbackBooks: feedbackBooks
+            )
+            let seeds = HomeRecommendations.seeds(
+                library: library, feedback: feedback, feedbackBooks: feedbackBooks
+            )
+            let page = try await BookDiscoveryClient.discoverPicks(
+                moods: taste.moods, genres: taste.genres, offset: work.offset, seeds: seeds
+            )
+            guard !Task.isCancelled, request == work else { return }
+            var seen = Set(candidates.map(\.id))
+            candidates += page.candidates.filter { seen.insert($0.id).inserted }
+            nextOffset = page.nextOffset
+            request = nil
+        } catch {
+            guard !Task.isCancelled, request == work else { return }
+            failedRequest = work
+            request = nil
+        }
+    }
+
+    private func apply(_ action: RecommendationFeedback, to pick: HomeRecommendation) {
+        var updated = feedback
+        var books = feedbackBooks
+        books[pick.id] = pick.candidate
+        if action == .moreLikeThis {
+            updated[pick.id] = updated[pick.id] == .moreLikeThis ? nil : action
+            candidates = []
+            nextOffset = 0
+            failedRequest = nil
+            request = Request(offset: 0)
+        } else {
+            updated[pick.id] = action
+            preview = nil
+        }
+        storedFeedback = (try? JSONEncoder().encode(updated)) ?? Data()
+        storedFeedbackBooks = (try? JSONEncoder().encode(books)) ?? Data()
     }
 }

@@ -5,6 +5,10 @@ import XCTest
 
 @MainActor
 final class LibraryTests: XCTestCase {
+    func testDiscoverHomeShelfCapsAtTenBooks() {
+        XCTAssertEqual(HomeRecommendations.count, 10)
+    }
+
     private var database: AppDatabase!
     private var storage: BookStorage!
     private var importer: BookImporter!

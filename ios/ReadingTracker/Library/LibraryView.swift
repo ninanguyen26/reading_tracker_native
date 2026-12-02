@@ -34,6 +34,7 @@ struct LibraryView: View {
         case details(String, fromReader: Bool)
         case author(String)
         case genre(BookGenre)
+        case discover
         case mood(BookMood, isSurprise: Bool)
     }
 
@@ -227,6 +228,8 @@ struct LibraryView: View {
             authorBooks(author)
         case .genre(let genre):
             genreBooks(genre)
+        case .discover:
+            DiscoverBooksScreen(library: model.books)
         case .mood(let mood, let isSurprise):
             MoodBooksScreen(mood: mood, isSurprise: isSurprise, library: model.books)
         }
@@ -408,7 +411,9 @@ struct LibraryView: View {
                         }
                     }
                     if model.loaded {
-                        HomeDiscoverSection(library: model.books)
+                        HomeDiscoverSection(library: model.books) {
+                            path.append(.discover)
+                        }
                         HomeMoodSection(library: model.books) { mood, isSurprise in
                             path.append(.mood(mood, isSurprise: isSurprise))
                         }

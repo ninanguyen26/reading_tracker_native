@@ -43,7 +43,7 @@ struct HomeRecommendation: Identifiable {
 }
 
 struct HomeRecommendations {
-    static let count = 5
+    static let count = 10
     // Shared catalog tags that describe something more specific than the app's genres or moods.
     private static let specificConnections: [(tag: String, phrase: String)] = [
         ("greek mythology", "draws on Greek mythology"),

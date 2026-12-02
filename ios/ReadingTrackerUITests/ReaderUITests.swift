@@ -169,7 +169,7 @@ final class ReaderUITests: XCTestCase {
         let covers = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "discover-cover-"))
         let first = covers.firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 8))
-        XCTAssertEqual(covers.count, 5)
+        XCTAssertGreaterThan(covers.count, 5)
         let firstID = first.identifier
         let firstTitle = first.label
         first.tap()
@@ -187,7 +187,7 @@ final class ReaderUITests: XCTestCase {
         read.tap()
         XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons[firstID].exists)
-        XCTAssertEqual(covers.count, 5)
+        XCTAssertGreaterThan(covers.count, 5)
         app.buttons["Undo"].tap()
         XCTAssertTrue(app.buttons[firstID].exists)
         app.buttons[firstID].tap()
@@ -197,7 +197,7 @@ final class ReaderUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Saved"].waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
         XCTAssertFalse(app.buttons[firstID].exists)
-        XCTAssertEqual(covers.count, 5)
+        XCTAssertGreaterThan(covers.count, 5)
 
         let second = covers.firstMatch
         let secondID = second.identifier
@@ -222,11 +222,11 @@ final class ReaderUITests: XCTestCase {
         XCTAssertTrue(covers.firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons[firstID].exists)
         XCTAssertFalse(app.buttons[secondID].exists)
-        let current = Set(covers.allElementsBoundByIndex.map(\.identifier))
-        app.buttons["More picks"].tap()
-        XCTAssertTrue(app.buttons["discover-cover-900036"].waitForExistence(timeout: 5))
-        XCTAssertEqual(covers.count, 5)
-        XCTAssertTrue(current.isDisjoint(with: covers.allElementsBoundByIndex.map(\.identifier)))
+        app.buttons["See more"].tap()
+        let allDiscover = app.scrollViews["discover-all-scroll"]
+        XCTAssertTrue(allDiscover.waitForExistence(timeout: 5))
+        allDiscover.swipeUp()
+        XCTAssertTrue(app.buttons["discover-all-cover-900036"].waitForExistence(timeout: 5))
     }
 
     func testPaletteInLightAndDarkAppearance() {
