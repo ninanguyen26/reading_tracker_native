@@ -31,8 +31,10 @@ struct LibraryStatsView: View {
                     }
                     .padding(.trailing, 16)
 
-                    StatsPeriodNavigator(period: $period, date: $date)
-                        .accessibilityElement(children: .contain)
+                    if scope != .reading {
+                        StatsPeriodNavigator(period: $period, date: $date)
+                            .accessibilityElement(children: .contain)
+                    }
 
                     ReadingTotalsCards(interval: interval, scope: scope, books: scopedBooks, database: database)
                         .id(refreshID)
@@ -73,8 +75,10 @@ struct LibraryStatsView: View {
                         }
                     }
 
-                    statsSection("Top 5 Authors") {
-                        StatsAuthorsChart(books: periodBooks)
+                    if scope != .tbr && scope != .reading {
+                        statsSection("Top 5 Authors") {
+                            StatsAuthorsChart(books: periodBooks)
+                        }
                     }
 
                     statsSection("\(scope.booksTitle) by Genre") {
@@ -90,6 +94,9 @@ struct LibraryStatsView: View {
         }
         .background(AppPalette.background)
         .foregroundStyle(AppPalette.text)
+        .onChange(of: scope) { newScope in
+            if newScope == .reading { period = .allTime }
+        }
     }
 
     private func statsSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -275,7 +282,7 @@ private enum StatsBookScope: String, CaseIterable, Identifiable {
     }
 
     var showsReadingActivity: Bool { self != .tbr }
-    var showsRatings: Bool { self != .tbr }
+    var showsRatings: Bool { self != .tbr && self != .reading }
 
     func includes(_ book: Book, in interval: DateInterval?) -> Bool {
         guard let interval else { return true }
@@ -330,7 +337,7 @@ private struct ReadingTotalsCards: View {
     @State private var totals: ReadingTotals?
 
     var body: some View {
-        let columnCount = scope == .tbr ? 3 : 2
+        let columnCount = (scope == .tbr || scope == .reading) ? 3 : 2
         let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 8), count: columnCount)
         LazyVGrid(columns: columns, spacing: 8) {
             switch scope {
@@ -344,9 +351,9 @@ private struct ReadingTotalsCards: View {
                 card("Total Pages", value: totalPageCountLabel)
                 card("Avg. Length", value: averagePageCountLabel, accessibilityTitle: "Average book length")
             case .reading:
-                card(interval == nil ? "Reading Books" : "Books Started", value: eventBooks.count.formatted())
-                activityCards()
-                card("Avg. Progress", value: averageProgressLabel, accessibilityTitle: "Average reading progress")
+                card("Reading Books", value: eventBooks.count.formatted())
+                card("Pages Read", value: pageCountLabel, accessibilityTitle: "Estimated pages read")
+                card("Time Spent", value: totals.map { readingDurationLabel($0.readingSeconds) })
             case .dnf:
                 card("DNF Books", value: eventBooks.count.formatted())
                 activityCards()
