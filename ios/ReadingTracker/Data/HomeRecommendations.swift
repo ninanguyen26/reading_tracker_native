@@ -24,9 +24,15 @@ struct RecommendationCandidate: Codable, Identifiable, Sendable {
     let book: DiscoveryBook
     let genres: [String]
     let moods: [String]
+    var affinity: Double? = nil
 
     var id: Int { book.id }
 
+}
+
+struct RecommendationSeed: Codable, Hashable, Sendable {
+    let bookID: Int
+    let strength: Int
 }
 
 struct HomeRecommendation: Identifiable {
@@ -177,7 +183,7 @@ struct HomeRecommendations {
             }.prefix(3)
             let strongestNegative = matches.map(\.1).min() ?? 0
             let score = positive.enumerated().reduce(0.0) { $0 + $1.element.1 / Double(1 << $1.offset) } +
-                min(0, strongestNegative)
+                min(0, strongestNegative) + (candidate.affinity ?? 0) * 2
             let explanation = positive.lazy.compactMap { reason(for: traits, comparedTo: $0.0) }.first
             ranked.append(Ranked(recommendation: HomeRecommendation(candidate: candidate, reason: explanation),
                                  traits: traits, score: score, order: index))
@@ -257,7 +263,39 @@ struct HomeRecommendations {
         return (topMoods, topGenres)
     }
 
-    static func orderedMoods(library: [Book]) -> [BookMood] {
+    static func seeds(library: [Book], feedback: [Int: RecommendationFeedback],
+                      feedbackBooks: [Int: RecommendationCandidate]) -> [RecommendationSeed] {
+        var strengths: [Int: Int] = [:]
+        func add(_ id: Int?, strength: Int) {
+            guard let id, id > 0 else { return }
+            strengths[id] = max(strengths[id, default: 0], strength)
+        }
+        for book in library {
+            if let rating = book.personalRatingQuarterStars, book.readingStatus != .dnf {
+                let stars = Double(rating) / 4
+                if stars > 3 { add(book.hardcoverBookID, strength: min(5, max(1, Int(ceil((stars - 3) * 2.5))))) }
+            } else if book.personalRatingQuarterStars == nil {
+                switch book.readingStatus {
+                case .finished: add(book.hardcoverBookID, strength: 2)
+                case .reading where book.progression >= 0.1: add(book.hardcoverBookID, strength: 1)
+                default: break
+                }
+            }
+        }
+        for (id,candidate) in feedbackBooks where feedback[id] == .moreLikeThis {
+            add(candidate.id, strength: 4)
+        }
+        if strengths.isEmpty {
+            for book in library where book.readingStatus == .tbr && book.personalRatingQuarterStars == nil {
+                add(book.hardcoverBookID, strength: 1)
+            }
+        }
+        return strengths.map { RecommendationSeed(bookID:$0.key,strength:$0.value) }
+            .sorted { $0.strength == $1.strength ? $0.bookID < $1.bookID : $0.strength > $1.strength }
+            .prefix(10).map { $0 }
+    }
+
+    static func orderedMoods(library: [Book], similarMoods: [BookMood] = []) -> [BookMood] {
         var scores: [BookMood: Double] = [:]
         for book in library {
             let weight: Double
@@ -271,6 +309,9 @@ struct HomeRecommendations {
             for mood in Set(tags.compactMap({ BookMood(rawValue: $0.lowercased()) })) {
                 scores[mood, default: 0] += weight / Double(tags.count)
             }
+        }
+        for (index,mood) in similarMoods.enumerated() {
+            scores[mood,default:0] += Double(similarMoods.count-index) * 10
         }
         let defaults: [BookMood] = [.mysterious, .funny, .reflective, .adventurous, .relaxing]
         return (defaults + BookMood.allCases.filter { !defaults.contains($0) }).sorted {

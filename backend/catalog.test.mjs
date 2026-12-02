@@ -30,6 +30,37 @@ test('Discover pages the general catalog and taste matches without duplicate wor
   assert.ok(requests[0].body.variables.taste._or.some(filter => filter.cached_tags._contains.Genre));
   await assert.rejects(() => catalog.discoverPicks({moods:['%']}),{status:400});
 });
+test('Discover serves weighted similar books first, fills the boundary, then continues the broad catalog', async () => {
+  const similar = [
+    {...book,id:101,title:'Closest',cached_tags:{Genre:[{tag:'Fantasy'}],Mood:[{tag:'Reflective'}]}},
+    {...book,id:102,title:'Shared',cached_tags:{Genre:[{tag:'Mystery'}],Mood:[{tag:'Mysterious'}]}},
+    {...book,id:103,title:'Third',cached_tags:{Genre:[{tag:'Fantasy'}],Mood:[{tag:'Adventurous'}]}}
+  ];
+  const broad = offset => Array.from({length:37},(_,index) => ({...book,id:500+offset+index,title:`Broad ${offset+index}`}));
+  const {catalog,requests} = setup(({query,variables}) => {
+    if (query.includes('query TasteSeeds')) return result({books:[
+      {id:1,cached_similar_book_ids:[101,102,103]},
+      {id:2,cached_similar_book_ids:[102,101]}
+    ]});
+    if (query.includes('query TastePool')) return result({books:[...similar].reverse()});
+    if (query.includes('query DiscoverPicks')) return result({general:broad(variables.offset),tailored:[]});
+    throw new Error('Unexpected query');
+  });
+  const seeds=[{bookID:1,strength:5},{bookID:2,strength:2}];
+  const first=await catalog.discoverPicks({moods:[],genres:[],seeds,offset:0});
+  assert.deepEqual(first.candidates.slice(0,3).map(candidate=>candidate.book.id),[101,102,103]);
+  assert.ok(first.candidates.slice(0,3).every(candidate=>candidate.affinity>0));
+  assert.equal(first.candidates[3].book.id,500);
+  assert.equal(first.nextOffset,39);
+  const profile=await catalog.tasteProfile({seeds});
+  assert.equal(profile.hasSimilarBooks,true);
+  assert.deepEqual(profile.moods,['reflective','mysterious','adventurous']);
+  assert.deepEqual(profile.genres,['Fantasy','Mystery']);
+  const second=await catalog.discoverPicks({moods:[],genres:[],seeds,offset:first.nextOffset});
+  assert.equal(second.candidates[0].book.id,536);
+  assert.equal(requests.filter(request=>request.body.query.includes('query TasteSeeds')).length,1);
+  assert.ok(requests.find(request=>request.body.query.includes('query DiscoverPicks')).body.variables.taste._or.length>0);
+});
 test('mood catalog pages canonical Hardcover works and verifies mood tags before returning cards', async () => {
   const matching = {...book,cached_tags:{Genre:['Fantasy'],Mood:[{tag:'Funny'}]}};
   const {catalog,requests} = setup(() => result({books:[matching,book,
@@ -46,6 +77,22 @@ test('mood catalog pages canonical Hardcover works and verifies mood tags before
   assert.equal(requests.length,1);
   await assert.rejects(() => catalog.moodBooks({mood:'%'}),{status:400});
   await assert.rejects(() => catalog.moodBooks({mood:'funny',offset:1}),{status:400});
+});
+test('mood pages consume matching similar books before the broad mood catalog and remove pool duplicates', async () => {
+  const poolBooks=[
+    {...book,id:101,cached_tags:{Mood:[{tag:'Funny'}]}},
+    {...book,id:102,cached_tags:{Mood:[{tag:'Dark'}]}},
+    {...book,id:103,cached_tags:{Mood:[{tag:'Funny'}]}}
+  ];
+  const {catalog}=setup(({query}) => {
+    if (query.includes('query TasteSeeds')) return result({books:[{id:1,cached_similar_book_ids:[101,102,103]}]});
+    if (query.includes('query TastePool')) return result({books:poolBooks});
+    if (query.includes('query MoodBooks')) return result({books:[poolBooks[0],{...book,id:700,cached_tags:{Mood:[{tag:'Funny'}]}}]});
+    throw new Error('Unexpected query');
+  });
+  const page=await catalog.moodBooks({mood:'funny',offset:0,seeds:[{bookID:1,strength:5}]});
+  assert.deepEqual(page.candidates.map(candidate=>candidate.book.id),[101,103,700]);
+  assert.equal(page.nextOffset,null);
 });
 test('a forbidden mood relationship falls back to cached tags without blocking book lookups', async () => {
   const {catalog,requests} = setup((_, attempt) => attempt === 1 ? new Response(null,{status:403}) : result({books:[book]}));

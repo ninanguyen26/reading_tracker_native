@@ -167,13 +167,16 @@ struct HomeDiscoverSection: View {
             return CatalogTaste(moods: profile.moods, genres: profile.genres)
         }()
         catalogTaste = taste
+        let seeds = HomeRecommendations.seeds(library: library, feedback: feedback, feedbackBooks: feedbackBooks)
 
         var fresh: [RecommendationCandidate] = []
         var offset = nextOffset
         do {
             for _ in 0..<3 {
                 guard let pageOffset = offset else { break }
-                let page = try await BookDiscoveryClient.discoverPicks(moods: taste.moods, genres: taste.genres, offset: pageOffset)
+                let page = try await BookDiscoveryClient.discoverPicks(
+                    moods: taste.moods, genres: taste.genres, offset: pageOffset, seeds: seeds
+                )
                 try Task.checkCancellation()
                 var ids = Set(fresh.map(\.id))
                 fresh += page.candidates.filter { ids.insert($0.id).inserted }
@@ -205,6 +208,8 @@ struct HomeDiscoverSection: View {
         books[id] = pick.candidate
         if action == .moreLikeThis {
             updated[id] = updated[id] == .moreLikeThis ? nil : action
+            nextOffset = 0
+            catalogTaste = nil
         } else {
             undo = Dismissal(id: id, action: action, previousFeedback: updated[id], previousRow: currentRow)
             updated[id] = action

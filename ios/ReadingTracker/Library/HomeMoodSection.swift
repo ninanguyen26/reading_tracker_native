@@ -3,11 +3,17 @@ import SwiftUI
 struct HomeMoodSection: View {
     let library: [Book]
     let openMood: (BookMood, Bool) -> Void
+    @AppStorage("home-discover-feedback") private var storedFeedback = Data()
+    @AppStorage("home-discover-feedback-books") private var storedFeedbackBooks = Data()
+    @State private var similarMoods: [BookMood] = []
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
 
     var body: some View {
-        let moods = HomeRecommendations.orderedMoods(library: library)
+        let feedback = (try? JSONDecoder().decode([Int: RecommendationFeedback].self, from: storedFeedback)) ?? [:]
+        let feedbackBooks = (try? JSONDecoder().decode([Int: RecommendationCandidate].self, from: storedFeedbackBooks)) ?? [:]
+        let seeds = HomeRecommendations.seeds(library: library, feedback: feedback, feedbackBooks: feedbackBooks)
+        let moods = HomeRecommendations.orderedMoods(library: library, similarMoods: similarMoods)
         VStack(alignment: .leading, spacing: 12) {
             Text("In the mood for…")
                 .font(.system(.title2, design: .serif).weight(.semibold))
@@ -26,6 +32,21 @@ struct HomeMoodSection: View {
                 }
                 .accessibilityIdentifier("mood-chip-surprise")
                 .accessibilityHint("Picks a mood for you")
+            }
+        }
+        .task(id: seeds) {
+            guard !seeds.isEmpty else {
+                similarMoods = []
+                return
+            }
+            do {
+                let profile = try await BookDiscoveryClient.tasteProfile(seeds: seeds)
+                if !Task.isCancelled {
+                    similarMoods = profile.hasSimilarBooks
+                        ? profile.moods.compactMap { BookMood(rawValue: $0.lowercased()) } : []
+                }
+            } catch {
+                if !Task.isCancelled { similarMoods = [] }
             }
         }
     }
@@ -79,6 +100,7 @@ struct MoodBooksScreen: View {
 
     @EnvironmentObject private var environment: AppEnvironment
     @AppStorage("home-discover-feedback") private var storedFeedback = Data()
+    @AppStorage("home-discover-feedback-books") private var storedFeedbackBooks = Data()
     @State private var wishlist: [DiscoveryBook]?
     @State private var wishlistFailed = false
     @State private var wishlistRetry = 0
@@ -138,8 +160,10 @@ struct MoodBooksScreen: View {
             Button("Try again") { wishlistRetry += 1 }
         } else if let wishlist {
             let feedback = (try? JSONDecoder().decode([Int: RecommendationFeedback].self, from: storedFeedback)) ?? [:]
+            let feedbackBooks = (try? JSONDecoder().decode([Int: RecommendationCandidate].self, from: storedFeedbackBooks)) ?? [:]
             let picks = HomeRecommendations.ranked(
-                candidates: candidates, library: library, wishlist: wishlist, feedback: feedback
+                candidates: candidates, library: library, wishlist: wishlist, feedback: feedback,
+                feedbackBooks: feedbackBooks
             )
             LazyVGrid(columns: columns, spacing: 12) {
                 ForEach(picks) { pick in
@@ -180,7 +204,10 @@ struct MoodBooksScreen: View {
 
     private func load(_ work: Request) async {
         do {
-            let page = try await BookDiscoveryClient.books(for: mood, offset: work.offset)
+            let feedback = (try? JSONDecoder().decode([Int: RecommendationFeedback].self, from: storedFeedback)) ?? [:]
+            let feedbackBooks = (try? JSONDecoder().decode([Int: RecommendationCandidate].self, from: storedFeedbackBooks)) ?? [:]
+            let seeds = HomeRecommendations.seeds(library: library, feedback: feedback, feedbackBooks: feedbackBooks)
+            let page = try await BookDiscoveryClient.books(for: mood, offset: work.offset, seeds: seeds)
             guard !Task.isCancelled, request == work else { return }
             var seen = Set(candidates.map(\.id))
             candidates += page.candidates.filter {

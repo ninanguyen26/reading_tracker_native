@@ -107,9 +107,16 @@ struct CatalogRecommendationPage: Decodable, Sendable {
     let nextOffset: Int?
 }
 
+struct CatalogTasteProfile: Decodable, Sendable {
+    let moods: [String]
+    let genres: [String]
+    let hasSimilarBooks: Bool
+}
+
 enum BookDiscoveryClient {
-    private struct MoodRequest: Encodable { let mood: BookMood; let offset: Int }
-    private struct PicksRequest: Encodable { let moods: [BookMood]; let genres: [String]; let offset: Int }
+    private struct MoodRequest: Encodable { let mood: BookMood; let offset: Int; let seeds: [RecommendationSeed]? }
+    private struct PicksRequest: Encodable { let moods: [BookMood]; let genres: [String]; let offset: Int; let seeds: [RecommendationSeed]? }
+    private struct TasteRequest: Encodable { let seeds: [RecommendationSeed] }
     private struct BookID: Encodable { let bookID: Int; var language: String? = nil }
     private struct Lookup: Encodable { let isbn: String?; let title: String; let author: String; var language: String? = nil }
     private struct Page: Encodable { let seriesID: Int; let offset: Int; var bookID: Int? = nil; var language: String? = nil }
@@ -156,11 +163,13 @@ enum BookDiscoveryClient {
         return response.preview
     }
 
-    static func books(for mood: BookMood, offset: Int) async throws -> CatalogRecommendationPage {
-        try await request("mood-books", body: MoodRequest(mood: mood, offset: offset), legacyBody: nil)
+    static func books(for mood: BookMood, offset: Int, seeds: [RecommendationSeed]) async throws -> CatalogRecommendationPage {
+        try await request("mood-books", body: MoodRequest(mood: mood, offset: offset, seeds: seeds),
+                          legacyBody: MoodRequest(mood: mood, offset: offset, seeds: nil))
     }
 
-    static func discoverPicks(moods: [BookMood], genres: [String], offset: Int) async throws -> CatalogRecommendationPage {
+    static func discoverPicks(moods: [BookMood], genres: [String], offset: Int,
+                              seeds: [RecommendationSeed]) async throws -> CatalogRecommendationPage {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-discover-page-fixtures") {
             let candidates = (0..<12).map { index in
@@ -173,8 +182,12 @@ enum BookDiscoveryClient {
             return CatalogRecommendationPage(candidates: candidates, nextOffset: offset < 72 ? offset + 36 : nil)
         }
         #endif
-        return try await request("discover-picks", body: PicksRequest(moods: moods, genres: genres, offset: offset),
-                                 legacyBody: nil)
+        return try await request("discover-picks", body: PicksRequest(moods: moods, genres: genres, offset: offset, seeds: seeds),
+                                 legacyBody: PicksRequest(moods: moods, genres: genres, offset: offset, seeds: nil))
+    }
+
+    static func tasteProfile(seeds: [RecommendationSeed]) async throws -> CatalogTasteProfile {
+        try await request("taste-profile", body: TasteRequest(seeds: seeds), legacyBody: nil)
     }
 
     private static func request<Body: Encodable, Result: Decodable>(

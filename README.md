@@ -76,8 +76,10 @@ manual genre corrections are preserved. No Hardcover sign-in is required.
 The service runs on Render Free with an in-memory cache; `backend/README.md` and
 `render.yaml` describe deployment, limits and the API contract. The backend alone
 holds `HARDCOVER_TOKEN`, limited to `read:catalog:data`, as a Render environment
-secret. Credentials never ship in the app. The service accepts only ISBN/title/author,
-never book files or arbitrary GraphQL. Classification and library data remain local.
+secret. Credentials never ship in the app. The service accepts fixed catalog requests,
+never book files or arbitrary GraphQL. Home recommendations may send up to ten Hardcover
+book IDs with coarse taste strengths; these are never logged or persisted and contain no
+ratings. Classification and the library database remain local.
 
 `METADATA_SERVICE_URL` in `ios/project.yml` is the HTTPS `/v1/metadata` endpoint;
 regenerate the project after changing it. The app retries one transient failure to

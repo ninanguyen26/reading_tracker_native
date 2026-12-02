@@ -77,6 +77,8 @@ function metadata(record, edition = null, matchedISBN = null) {
 const previewCount = 6;
 const similarBooksLimit = 10;
 const similarBooksCandidateLimit = 30;
+const tastePoolLimit = 200;
+const tasteSeedLimit = 10;
 const moodPageSize = 48;
 const discoverPageSize = 36;
 const bookMoods = new Set([
@@ -153,12 +155,13 @@ function authorDiscoveryCard(book, language) {
   return {...card, coverURL:urls[0] ?? null, alternateCoverURLs:urls.slice(1,4), isbns:isbns.slice(0,4), language:language || null};
 }
 
-function recommendationCard(record) {
+function recommendationCard(record, affinity = null) {
   const book = authorDiscoveryCard(record, '');
   if (!book) return null;
   const language = record.default_cover_edition?.language;
   return {book:{...book,description:null,language:seriesLanguage(language?.code2) || seriesLanguage(language?.code3) || null},
-    genres:tagNames(record.cached_tags?.Genre),moods:moodNames(record.cached_tags?.Mood)};
+    genres:tagNames(record.cached_tags?.Genre),moods:moodNames(record.cached_tags?.Mood),
+    ...(Number.isFinite(affinity) ? {affinity} : {})};
 }
 
 function seriesEntries(members, currentID, language) {
@@ -203,6 +206,21 @@ function seriesEntries(members, currentID, language) {
 
 function validCatalogID(id) {
   return Number.isInteger(id) && id > 0 && id <= 2147483647;
+}
+
+function tasteSeeds(value) {
+  if (value == null) return [];
+  if (!Array.isArray(value) || value.length > tasteSeedLimit) throw new CatalogError(400,'invalid_taste_seeds');
+  const byID = new Map();
+  for (const seed of value) {
+    if (!seed || typeof seed !== 'object' || Array.isArray(seed) ||
+        Object.keys(seed).some(key => !['bookID','strength'].includes(key)) ||
+        !validCatalogID(seed.bookID) || !Number.isInteger(seed.strength) || seed.strength < 1 || seed.strength > 5)
+      throw new CatalogError(400,'invalid_taste_seeds');
+    byID.set(seed.bookID, Math.max(seed.strength, byID.get(seed.bookID) ?? 0));
+  }
+  return [...byID].map(([bookID,strength]) => ({bookID,strength}))
+    .sort((a,b) => b.strength-a.strength || a.bookID-b.bookID).slice(0,tasteSeedLimit);
 }
 
 /// One Render process, with bounded memory and no persisted user/library data.
@@ -260,15 +278,83 @@ export class Catalog {
     }
     return bookID ? this.cached(`discovery:${bookID}:${language}`, () => this.relatedBooks(bookID, language)) : null;
   }
+  async recommendationPool(seeds) {
+    if (!seeds.length) return {candidates:[],moods:[],genres:[]};
+    const key = `taste-pool:${JSON.stringify(seeds)}`;
+    try {
+      return await this.cached(key, async () => {
+        const seedIDs = seeds.map(seed => seed.bookID);
+        const source = await this.query(`query TasteSeeds($ids:[Int!]!) {
+          books(where:{id:{_in:$ids}},limit:${tasteSeedLimit}) { id cached_similar_book_ids }
+        }`, {ids:seedIDs}, {allowForbidden:true});
+        if (!Array.isArray(source.books)) throw new CatalogError(502,'invalid_catalog_response');
+        const strengths = new Map(seeds.map(seed => [seed.bookID,seed.strength]));
+        const scores = new Map();
+        for (const record of source.books) {
+          const strength = strengths.get(record.id);
+          if (!strength || !Array.isArray(record.cached_similar_book_ids)) continue;
+          const seen = new Set();
+          record.cached_similar_book_ids.filter(validCatalogID).forEach((id,index) => {
+            if (seedIDs.includes(id) || !seen.add(id)) return;
+            scores.set(id,(scores.get(id) ?? 0) + strength / Math.sqrt(index + 1));
+          });
+        }
+        const rankedIDs = [...scores].sort((a,b) => b[1]-a[1] || a[0]-b[0])
+          .slice(0,tastePoolLimit).map(([id]) => id);
+        if (!rankedIDs.length) return {candidates:[],moods:[],genres:[]};
+        const details = await this.query(`query TastePool($ids:[Int!]!) {
+          books(where:{id:{_in:$ids}},limit:${tastePoolLimit}) {
+            ${cardIdentityFields}
+            cached_tags
+            default_cover_edition { ${authorEditionFields} }
+          }
+        }`, {ids:rankedIDs}, {allowForbidden:true});
+        if (!Array.isArray(details.books)) throw new CatalogError(502,'invalid_catalog_response');
+        const byID = new Map(details.books.map(record => [record.id,record]));
+        const candidates = rankedIDs.map(id => {
+          const record = byID.get(id);
+          return record ? recommendationCard(record,scores.get(id)) : null;
+        }).filter(Boolean);
+        const moodScores = new Map();
+        const genreScores = new Map();
+        for (const candidate of candidates) {
+          const score = candidate.affinity ?? 0;
+          for (const mood of new Set(candidate.moods.map(value => value.toLowerCase()))) {
+            if (bookMoods.has(mood)) moodScores.set(mood,(moodScores.get(mood) ?? 0)+score);
+          }
+          for (const genre of new Set(candidate.genres)) {
+            if (/^[a-zA-Z ]{2,32}$/.test(genre)) genreScores.set(genre,(genreScores.get(genre) ?? 0)+score);
+          }
+        }
+        const ordered = scores => [...scores].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
+        return {candidates,moods:ordered(moodScores),genres:ordered(genreScores)};
+      });
+    } catch (error) {
+      if (error.code === 'catalog_query_forbidden' || error.code === 'catalog_query_failed')
+        return {candidates:[],moods:[],genres:[]};
+      throw error;
+    }
+  }
+  async tasteProfile(input) {
+    if (!input || typeof input !== 'object' || Array.isArray(input) ||
+        Object.keys(input).some(key => key !== 'seeds')) throw new CatalogError(400,'invalid_taste_profile');
+    const pool = await this.recommendationPool(tasteSeeds(input.seeds));
+    return {moods:pool.moods,genres:pool.genres,hasSimilarBooks:pool.candidates.length > 0};
+  }
   async moodBooks(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input) ||
-        Object.keys(input).some(key => !['mood','offset'].includes(key)) ||
+        Object.keys(input).some(key => !['mood','offset','seeds'].includes(key)) ||
         !bookMoods.has(input.mood)) throw new CatalogError(400,'invalid_mood_books');
     const {mood, offset = 0} = input;
-    if (!Number.isInteger(offset) || offset < 0 || offset > 960 || offset % moodPageSize !== 0)
+    const seeds = tasteSeeds(input.seeds);
+    if (!Number.isInteger(offset) || offset < 0 || offset > 5000 || (!seeds.length && offset % moodPageSize !== 0))
       throw new CatalogError(400,'invalid_mood_books');
-
-    return this.cached(`mood-books:${mood}:${offset}`, async () => {
+    const pool = await this.recommendationPool(seeds);
+    const similar = pool.candidates.filter(candidate => candidate.moods.some(tag => tag.toLowerCase() === mood));
+    const direct = similar.slice(offset,offset+moodPageSize);
+    if (direct.length === moodPageSize) return {candidates:direct,nextOffset:offset+moodPageSize};
+    const broadOffset = Math.max(0,offset-similar.length);
+    const broad = await this.cached(`mood-books:${mood}:${broadOffset}`, async () => {
       const query = `query MoodBooks($filter:books_bool_exp!, $offset:Int!) {
         books(where:$filter,order_by:[{users_count:desc_nulls_last},{id:asc}],offset:$offset,limit:${moodPageSize + 1}) {
           ${cardIdentityFields}
@@ -295,34 +381,44 @@ export class Catalog {
         const card = recommendationCard(record);
         return card?.moods.some(tag => tag.toLowerCase() === mood) ? [card] : [];
       });
-      return {candidates, nextOffset:result.books.length > moodPageSize && offset < 960 ? offset + moodPageSize : null};
+      return {candidates, nextOffset:result.books.length > moodPageSize && broadOffset < 4800 ? broadOffset + moodPageSize : null};
     });
+    const poolIDs = new Set(pool.candidates.map(candidate => candidate.book.id));
+    const candidates = [...direct,...broad.candidates.filter(candidate => !poolIDs.has(candidate.book.id))];
+    return {candidates,nextOffset:broad.nextOffset == null ? null : similar.length+broad.nextOffset};
   }
 
   async discoverPicks(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input) ||
-        Object.keys(input).some(key => !['moods','genres','offset'].includes(key)))
+        Object.keys(input).some(key => !['moods','genres','offset','seeds'].includes(key)))
       throw new CatalogError(400,'invalid_discover_picks');
     const {moods = [], genres = [], offset = 0} = input;
+    const seeds = tasteSeeds(input.seeds);
     if (!Array.isArray(moods) || moods.length > 3 || !moods.every(mood => bookMoods.has(mood)) ||
         !Array.isArray(genres) || genres.length > 3 ||
         !genres.every(genre => typeof genre === 'string' && /^[a-zA-Z ]{2,32}$/.test(genre)) ||
-        !Number.isInteger(offset) || offset < 0 || offset > 3600 || offset % discoverPageSize !== 0)
+        !Number.isInteger(offset) || offset < 0 || offset > 10000 || (!seeds.length && offset % discoverPageSize !== 0))
       throw new CatalogError(400,'invalid_discover_picks');
+    const pool = await this.recommendationPool(seeds);
+    const direct = pool.candidates.slice(offset,offset+discoverPageSize);
+    if (direct.length === discoverPageSize) return {candidates:direct,nextOffset:offset+discoverPageSize};
+    const broadOffset = Math.max(0,offset-pool.candidates.length);
+    const profileMoods = [...new Set([...pool.moods.slice(0,2),...moods])].slice(0,3);
+    const profileGenres = [...new Set([...pool.genres.slice(0,2),...genres])].slice(0,3);
     const canonical_id = {_is_null:true};
     const filters = [
-      ...[...new Set(moods)].sort().flatMap(mood => [mood,mood[0].toUpperCase()+mood.slice(1)]
+      ...profileMoods.sort().flatMap(mood => [mood,mood[0].toUpperCase()+mood.slice(1)]
         .map(tag => ({cached_tags:{_contains:{Mood:[{tag}]}}}))),
-      ...[...new Set(genres)].sort().map(tag => ({cached_tags:{_contains:{Genre:[{tag}]}}}))
+      ...profileGenres.sort().map(tag => ({cached_tags:{_contains:{Genre:[{tag}]}}}))
     ];
     const fields = `${cardIdentityFields} cached_tags default_cover_edition { ${authorEditionFields} }`;
     const page = `order_by:[{users_count:desc_nulls_last},{id:asc}],offset:$offset,limit:${discoverPageSize + 1}`;
-    return this.cached(`discover-picks:${JSON.stringify([offset,filters])}`, async () => {
+    const broad = await this.cached(`discover-picks:${JSON.stringify([broadOffset,filters])}`, async () => {
       const query = `query DiscoverPicks($offset:Int!${filters.length ? ',$taste:books_bool_exp!' : ''}) {
         general:books(where:{canonical_id:{_is_null:true}},${page}) { ${fields} }
         ${filters.length ? `tailored:books(where:$taste,${page}) { ${fields} }` : ''}
       }`;
-      const result = await this.query(query, filters.length ? {offset,taste:{canonical_id,_or:filters}} : {offset},
+      const result = await this.query(query, filters.length ? {offset:broadOffset,taste:{canonical_id,_or:filters}} : {offset:broadOffset},
         {allowForbidden:true});
       const tailored = filters.length ? result.tailored : [];
       if (!Array.isArray(result.general) || !Array.isArray(tailored))
@@ -331,8 +427,11 @@ export class Catalog {
       const candidates = [...result.general.slice(0,discoverPageSize), ...tailored.slice(0,discoverPageSize)]
         .map(recommendationCard).filter(card => card && !seen.has(card.book.id) && seen.add(card.book.id));
       const hasMore = result.general.length > discoverPageSize || tailored.length > discoverPageSize;
-      return {candidates,nextOffset:hasMore && offset < 3600 ? offset + discoverPageSize : null};
+      return {candidates,nextOffset:hasMore && broadOffset < 9900 ? broadOffset + discoverPageSize : null};
     });
+    const poolIDs = new Set(pool.candidates.map(candidate => candidate.book.id));
+    const candidates = [...direct,...broad.candidates.filter(candidate => !poolIDs.has(candidate.book.id))];
+    return {candidates,nextOffset:broad.nextOffset == null ? null : pool.candidates.length+broad.nextOffset};
   }
 
   async preview(input) {

@@ -10,8 +10,13 @@ mobile app, cron job, URL, or logs. `PORT` is supplied by Render.
 - `POST /v1/metadata`: JSON with `isbn`, `title`, `author`; returns `{metadata: ...}`
   or `{metadata: null}` when there is no unique match. No user sign-in.
 - `POST /v1/mood-books`: JSON with a supported lowercase `mood` and optional
-  `offset`. Returns up to 48 canonical Hardcover books and the next offset.
-  The app filters and ranks these results locally.
+  `offset` and up to ten coarse book-ID taste seeds. Similar books matching the
+  mood come first; the broader mood catalog fills and continues the result.
+- `POST /v1/discover-picks`: accepts up to three moods, three genres, an offset,
+  and up to ten coarse book-ID taste seeds. It serves a weighted similar-book
+  pool first, fills partial pages, then continues through the broader catalog.
+- `POST /v1/taste-profile`: returns the moods and genres represented by the same
+  similar-book pool so Home can order its mood choices.
 - `/v1/metadata` accepts only those identifiers and runs fixed catalog queries.
   Arbitrary GraphQL, user data access, and uploads are unsupported.
 
@@ -29,7 +34,9 @@ Cache, budgets and client limits are **in memory**, reset on Render restart/depl
 and are not a durable guarantee of Hardcover's account-wide quota. Hardcover's own
 limits still apply across restarts and any other uses of the same account. This
 service is public and rate limited, not authenticated; stronger client attestation
-can be added separately when needed. No permanent library or book files are stored.
+can be added separately when needed. Taste-seed IDs and coarse strengths may exist
+only in the bounded in-memory cache and are never logged or persisted. No ratings,
+permanent library records, or book files are stored.
 
 Deploy the backend directory as a Render **Free Web Service**, build
 `npm ci --omit=dev`, start `npm start`, health path `/health`. `render.yaml` describes

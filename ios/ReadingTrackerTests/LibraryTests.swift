@@ -147,6 +147,46 @@ final class LibraryTests: XCTestCase {
                                                    feedback: [:]).first?.id, 102)
     }
 
+    func testDiscoverSeedsUseOnlyPositiveSignalsAndCoarseStrengths() throws {
+        var loved = Book(id: "loved", title: "Loved", author: "Reader", format: .epub,
+                         fileName: "loved.epub", size: 0, addedAt: .now, progression: 1,
+                         readingStatus: .finished, personalRatingQuarterStars: 20)
+        loved.hardcoverBookID = 11
+        var finished = Book(id: "finished", title: "Finished", author: "Reader", format: .epub,
+                            fileName: "finished.epub", size: 0, addedAt: .now, progression: 1,
+                            readingStatus: .finished)
+        finished.hardcoverBookID = 12
+        var reading = Book(id: "reading", title: "Reading", author: "Reader", format: .epub,
+                           fileName: "reading.epub", size: 0, addedAt: .now, progression: 0.2,
+                           readingStatus: .reading)
+        reading.hardcoverBookID = 13
+        var disliked = Book(id: "disliked", title: "Disliked", author: "Reader", format: .epub,
+                            fileName: "disliked.epub", size: 0, addedAt: .now, progression: 1,
+                            readingStatus: .dnf, personalRatingQuarterStars: 20)
+        disliked.hardcoverBookID = 14
+        let feedbackBook = try XCTUnwrap(discoverCatalog().first)
+        let seeds = HomeRecommendations.seeds(
+            library: [loved, finished, reading, disliked], feedback: [feedbackBook.id: .moreLikeThis],
+            feedbackBooks: [feedbackBook.id: feedbackBook]
+        )
+        XCTAssertEqual(seeds, [
+            RecommendationSeed(bookID: 11, strength: 5),
+            RecommendationSeed(bookID: feedbackBook.id, strength: 4),
+            RecommendationSeed(bookID: 12, strength: 2),
+            RecommendationSeed(bookID: 13, strength: 1)
+        ])
+    }
+
+    func testDirectSimilarAffinityOutranksBroadCatalogCandidate() throws {
+        let catalog = try discoverCatalog()
+        let direct = RecommendationCandidate(book: catalog[0].book, genres: catalog[0].genres,
+                                             moods: catalog[0].moods, affinity: 5)
+        let broad = RecommendationCandidate(book: catalog[1].book, genres: catalog[1].genres,
+                                            moods: catalog[1].moods)
+        let picks = HomeRecommendations.ranked(candidates: [broad, direct], library: [], wishlist: [], feedback: [:])
+        XCTAssertEqual(picks.first?.id, direct.id)
+    }
+
     // MARK: Import
 
     func testImportMovesTheSingleMatchingWishlistISBNAndKeepsTheLocalEdition() async throws {
