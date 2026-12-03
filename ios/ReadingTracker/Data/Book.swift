@@ -79,6 +79,8 @@ struct Book: Codable, Identifiable, Hashable, Sendable, FetchableRecord, Persist
     var hardcoverContentWarnings: [String]? = nil
     var hardcoverRating: Double? = nil
     var hardcoverRatingsCount: Int? = nil
+    /// Free-form tags, seeded from Google Books categories that don't map to a known genre. User-editable.
+    var tags: [String] = []
     var needsHardcoverReadingMetadata: Bool {
         hardcoverMoods == nil || hardcoverContentWarnings == nil || hardcoverRatingsCount == nil
     }

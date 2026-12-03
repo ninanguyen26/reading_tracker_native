@@ -137,6 +137,26 @@ enum SubjectGenreMapping {
         tags.map(normalize).contains { $0 == "romantasy" || $0 == "fantasy romance" }
     }
 
+    /// Maps Google Books BISAC-style categories to known genres and returns the remainder as tags.
+    /// Each category is checked against the existing aliases; unmatched top-level segments become tags.
+    static func classifyGoogleBooks(_ categories: [String]) -> (GenreDecision?, [String]) {
+        var matched = Set<BookGenre>()
+        var leftovers: [String] = []
+        var seen = Set<String>()
+        for category in categories {
+            let found = matches(in: [category])
+            if found.isEmpty {
+                let top = (category.components(separatedBy: "/").first ?? category)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !top.isEmpty, seen.insert(top).inserted { leftovers.append(top) }
+            } else {
+                matched.formUnion(found)
+            }
+        }
+        guard !matched.isEmpty else { return (nil, leftovers) }
+        return (GenreDecision(genres: BookGenre.allCases.filter(matched.contains), source: "googleBooks"), leftovers)
+    }
+
     static func classifyHardcover(_ tags: [String]) -> GenreDecision? {
         let subjects = tags.flatMap { $0.components(separatedBy: ":") }
         var candidates = matches(in: subjects)

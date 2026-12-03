@@ -10,6 +10,7 @@
 		008441A1D0023E06A26021FE /* ReadiumServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EB7A7E79B90A0265DFC7BF0 /* ReadiumServices.swift */; };
 		07F898D3A86AC6F09BEF90E1 /* NotesExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 215508E02874182C3B6FA957 /* NotesExport.swift */; };
 		0AEF12FE640A11D1E491FC09 /* BookGenreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 440D861F8C919CB435DE683E /* BookGenreTests.swift */; };
+		0DAACDD9F1D9BF28A01EF186 /* TagsEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC4E921582422713D31182C9 /* TagsEditor.swift */; };
 		0F4113F4F241F8086C91F514 /* BookStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 230659DBD083A0642D0BE8A4 /* BookStorage.swift */; };
 		0F575EB9FDCC0A2B3AAE25DC /* ReaderModel+Highlights.swift in Sources */ = {isa = PBXBuildFile; fileRef = 175CF5C1F76CD082A121CA14 /* ReaderModel+Highlights.swift */; };
 		13BAF66F2DFC481E33E3E60F /* BookPageCountTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A8E3541120C6EBC8D17DEE0 /* BookPageCountTests.swift */; };
@@ -89,6 +90,7 @@
 		F12939C14D46C7D5E3EF2F29 /* MonthlyReadingCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4C5F31BC191E1C1205E2F86 /* MonthlyReadingCalendar.swift */; };
 		F55D4E62C382B9A52C35FBE7 /* minimal.epub in Resources */ = {isa = PBXBuildFile; fileRef = 1A07075BE6E4F81E85542422 /* minimal.epub */; };
 		F650A1A9FC7CF45401812658 /* Highlight.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D6809709266240D0FF99F38 /* Highlight.swift */; };
+		F9AE9FDDB3B98E627F94B890 /* GoogleBooks.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAF9A3DA0AC36FD8FE6D7E4E /* GoogleBooks.swift */; };
 		FD2397DE38DA596121B4DA64 /* JournalEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C9974ADA02F307F159C2F46 /* JournalEntry.swift */; };
 /* End PBXBuildFile section */
 
@@ -174,6 +176,7 @@
 		B6B6776CA6A375352E486E13 /* AppPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPalette.swift; sourceTree = "<group>"; };
 		B6BBC66870CACFEC55B01ED1 /* HighlightUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HighlightUITests.swift; sourceTree = "<group>"; };
 		B932AA3A1EC4C14882972FA5 /* FinishedGenresChart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinishedGenresChart.swift; sourceTree = "<group>"; };
+		BC4E921582422713D31182C9 /* TagsEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagsEditor.swift; sourceTree = "<group>"; };
 		BCCFEC0622B671675868CDB2 /* BookReaction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookReaction.swift; sourceTree = "<group>"; };
 		BE37C6BB7B56A14276EA6E69 /* HomeRecommendations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeRecommendations.swift; sourceTree = "<group>"; };
 		BE493C4DE885DDCA92103AE0 /* MonthlyReadingTimeOfDay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonthlyReadingTimeOfDay.swift; sourceTree = "<group>"; };
@@ -183,6 +186,7 @@
 		CF1F5FA4263958D8D91499EB /* HighlightPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HighlightPalette.swift; sourceTree = "<group>"; };
 		D0D263E85EEF3DBBC7B78949 /* HighlightTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HighlightTests.swift; sourceTree = "<group>"; };
 		D95C88730982457316CEFA92 /* BookDiscoverySection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookDiscoverySection.swift; sourceTree = "<group>"; };
+		DAF9A3DA0AC36FD8FE6D7E4E /* GoogleBooks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleBooks.swift; sourceTree = "<group>"; };
 		DBABEF1E75069A7DC22EB8E7 /* ReadingTimeSummaryCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingTimeSummaryCard.swift; sourceTree = "<group>"; };
 		DF84CE09CB0EBA621C95A8DF /* OpenLibraryLookupScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenLibraryLookupScreen.swift; sourceTree = "<group>"; };
 		E4C5F31BC191E1C1205E2F86 /* MonthlyReadingCalendar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonthlyReadingCalendar.swift; sourceTree = "<group>"; };
@@ -280,6 +284,7 @@
 				14D1D70729B59C9A3A81DF98 /* LibraryView.swift */,
 				3061A21A2C74B1BE7D5A249E /* ManageBookShelvesSheet.swift */,
 				DF84CE09CB0EBA621C95A8DF /* OpenLibraryLookupScreen.swift */,
+				BC4E921582422713D31182C9 /* TagsEditor.swift */,
 			);
 			path = Library;
 			sourceTree = "<group>";
@@ -329,6 +334,7 @@
 				3F0DD240E37F2EC434B51F8C /* BookPageCount.swift */,
 				BCCFEC0622B671675868CDB2 /* BookReaction.swift */,
 				230659DBD083A0642D0BE8A4 /* BookStorage.swift */,
+				DAF9A3DA0AC36FD8FE6D7E4E /* GoogleBooks.swift */,
 				09D32FBC9C580999E79941ED /* Hardcover.swift */,
 				0D6809709266240D0FF99F38 /* Highlight.swift */,
 				CF1F5FA4263958D8D91499EB /* HighlightPalette.swift */,
@@ -555,6 +561,7 @@
 				7B8DAF3E2B3F872BAECFF8C4 /* Bookmark.swift in Sources */,
 				CF27BC7AC13122FD79BB3863 /* EPUBReadingTime.swift in Sources */,
 				C8048120E77490564DD4AAE2 /* FinishedGenresChart.swift in Sources */,
+				F9AE9FDDB3B98E627F94B890 /* GoogleBooks.swift in Sources */,
 				59A16A2D5002DF5A54C7C8EB /* Hardcover.swift in Sources */,
 				F650A1A9FC7CF45401812658 /* Highlight.swift in Sources */,
 				8EB6C6061C1B5057E9DBC76C /* HighlightPalette.swift in Sources */,
@@ -588,6 +595,7 @@
 				008441A1D0023E06A26021FE /* ReadiumServices.swift in Sources */,
 				CD3C7913964A3EEB6231FDBA /* SearchSheet.swift in Sources */,
 				7E03080366563B29DFA44449 /* Shelf.swift in Sources */,
+				0DAACDD9F1D9BF28A01EF186 /* TagsEditor.swift in Sources */,
 				362C7A311E0363359F051B62 /* YearlyReadingHeatMap.swift in Sources */,
 				DDE1A3E3B5190E4926C41176 /* YearlyReadingTime.swift in Sources */,
 			);

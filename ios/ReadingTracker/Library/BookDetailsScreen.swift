@@ -15,6 +15,7 @@ struct BookDetailsScreen: View {
     @EnvironmentObject private var environment: AppEnvironment
     @State private var showingLookup = false
     @State private var showingGenres = false
+    @State private var showingTags = false
     @State private var showingShelves = false
     @State private var shelfNames: [String] = []
     @State private var confirmingDelete = false
@@ -119,6 +120,7 @@ struct BookDetailsScreen: View {
         .disabled(deletingBook)
         .sheet(isPresented: $showingLookup) { OpenLibraryLookupScreen(book: book) { book = $0 } }
         .sheet(isPresented: $showingGenres) { BookGenreEditor(book: book) { book = $0 } }
+        .sheet(isPresented: $showingTags) { TagsEditor(book: book) { book = $0 } }
         .sheet(isPresented: $showingShelves) { ManageBookShelvesSheet(bookID: book.id) }
         .personalReview(finishedBook: $finishedBook, bookToReview: $bookToReview)
         .alert("Couldn’t open this spot", isPresented: $savedLocationUnavailable) {
@@ -262,6 +264,7 @@ struct BookDetailsScreen: View {
             }
             .detailsCard()
         }
+        if !book.tags.isEmpty { tagsCard }
         if let warnings = book.hardcoverContentWarnings, !warnings.isEmpty {
             contentWarningsCard(warnings)
         }
@@ -537,6 +540,22 @@ struct BookDetailsScreen: View {
                     .buttonStyle(.plain)
                 }
             }
+        }
+        .detailsCard()
+    }
+
+    private var tagsCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                heading("Tags")
+                Spacer(minLength: 0)
+                Button { showingTags = true } label: {
+                    Label("Edit", systemImage: "pencil")
+                }
+                .buttonStyle(DetailsHeaderActionStyle())
+                .accessibilityLabel("Edit Tags")
+            }
+            readingTagChips(book.tags)
         }
         .detailsCard()
     }

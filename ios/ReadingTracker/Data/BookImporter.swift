@@ -26,6 +26,7 @@ final class BookImporter {
     private let readium: ReadiumServices
     private let openLibrary: (any OpenLibraryEnriching)?
     private let hardcover: (any HardcoverEnriching)?
+    private let googleBooks: (any GoogleBooksEnriching)?
     private let classifier: BookGenreClassifier?
     private var enrichments: [String: Task<Void, Never>] = [:]
     private var pageTasks: [String: Task<Void, Never>] = [:]
@@ -37,13 +38,15 @@ final class BookImporter {
     init(database: AppDatabase, storage: BookStorage, readium: ReadiumServices = .shared,
          openLibrary: (any OpenLibraryEnriching)? = OpenLibraryClient.shared,
          classifier: BookGenreClassifier? = .shared,
-         hardcover: (any HardcoverEnriching)? = HardcoverClient.shared) {
+         hardcover: (any HardcoverEnriching)? = HardcoverClient.shared,
+         googleBooks: (any GoogleBooksEnriching)? = GoogleBooksClient.shared) {
         self.database = database
         self.storage = storage
         self.readium = readium
         self.openLibrary = openLibrary
         self.classifier = classifier
         self.hardcover = hardcover
+        self.googleBooks = googleBooks
     }
 
     /// Imports a file from anywhere: the Files picker, "Open in…", or the app bundle.
@@ -155,6 +158,7 @@ final class BookImporter {
             await self?.updateHardcover(for: book, onWishlistSuggestion: onWishlistSuggestion)
             // Always run after enrichment (or its failure), including fully embedded imports.
             await classifier?.classifyBook(id: book.id, database: database)
+            await self?.updateGoogleBooks(for: book.id)
         }
     }
 
@@ -334,6 +338,25 @@ final class BookImporter {
                 try await database.saveHardcoverReadingMetadata(id: book.id, metadata: nil, recordNoMatch: true)
             }
         } catch { /* Authentication, offline and catalog failures leave the local book usable. */ }
+    }
+
+    /// Maps Google Books categories to genres + tags; fills description and pages when still missing.
+    /// Runs after the classifier so genre mapping is a last-resort fallback for unclassified books.
+    private func updateGoogleBooks(for id: String) async {
+        guard let googleBooks, !Task.isCancelled,
+              let book = try? await database.book(id: id) else { return }
+        guard let metadata = try? await googleBooks.metadata(for: book) else { return }
+        guard !Task.isCancelled else { return }
+        let (genreDecision, tags) = SubjectGenreMapping.classifyGoogleBooks(metadata.categories)
+        try? await database.enrichGoogleBooks(id: id, metadata: metadata, tags: tags)
+        // Re-run classifier: Google Books may have filled a description the classifier never saw.
+        await classifier?.classifyBook(id: id, database: database)
+        // Apply category-mapped genres as a last resort if classifier still found nothing.
+        if let decision = genreDecision,
+           let latest = try? await database.book(id: id), latest.isAutomaticallyUnclassified {
+            try? await database.saveAutomaticGenre(id: id, decision: decision,
+                                                   inputSignature: GenreInput(book: latest).signature)
+        }
     }
 
     // MARK: Helpers

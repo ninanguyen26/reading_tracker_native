@@ -277,6 +277,9 @@ final class AppDatabase: Sendable {
         migrator.registerMigration("v24-did-not-finish-date") { db in
             try db.alter(table: "book") { $0.add(column: "didNotFinishAt", .datetime) }
         }
+        migrator.registerMigration("v25-tags") { db in
+            try db.alter(table: "book") { $0.add(column: "tags", .text).notNull().defaults(to: "[]") }
+        }
         return migrator
     }
 
@@ -816,5 +819,37 @@ final class AppDatabase: Sendable {
         ValueObservation
             .tracking { try Book.fetchAll($0) }
             .values(in: writer)
+    }
+
+    func enrichGoogleBooks(id: String, metadata: GoogleBooksMetadata, tags: [String]) async throws {
+        try await writer.write { db in
+            guard var book = try Book.fetchOne(db, key: id) else { return }
+            if let desc = metadata.description,
+               BookDetailsText.description(book.description) == nil,
+               let longer = BookDetailsText.longerDescription(desc, than: book.description) {
+                book.description = longer
+            }
+            if book.format == .epub, let count = metadata.pageCount,
+               book.pageCountSource == nil || book.pageCountSource == .estimated {
+                book.pageCount = count
+                book.pageCountSource = .googleBooks
+                book.pageCountEditionKey = nil
+            }
+            if book.languages.isEmpty, let lang = metadata.language,
+               BookDetailsText.languageCode(lang) != nil {
+                book.languages = [lang]
+            }
+            book.tags = tags
+            try book.update(db)
+        }
+    }
+
+    func saveTags(id: String, tags: [String]) async throws -> Book {
+        try await writer.write { db in
+            guard var book = try Book.fetchOne(db, key: id) else { throw OpenLibraryError.missingBook }
+            book.tags = tags
+            try book.update(db)
+            return book
+        }
     }
 }
