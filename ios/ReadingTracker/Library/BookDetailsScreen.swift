@@ -555,6 +555,9 @@ struct BookDetailsScreen: View {
                 metadataRow(languages.count == 1 ? "Language" : "Languages",
                             value: languages.map { Locale.current.localizedString(forIdentifier: $0) ?? $0 }.joined(separator: ", "))
             }
+            if let isbn = book.isbn {
+                metadataRow("ISBN", value: isbn)
+            }
             if let rating = book.hardcoverRating, let count = book.hardcoverRatingsCount, count > 0 {
                 hardcoverRatingRow(rating, count: count)
                     .accessibilityIdentifier("hardcover-rating")
