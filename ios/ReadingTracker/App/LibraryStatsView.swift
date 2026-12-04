@@ -76,7 +76,7 @@ struct LibraryStatsView: View {
                     }
 
                     if scope != .tbr && scope != .reading {
-                        statsSection("Top 5 Authors") {
+                        statsSection("Most Read Authors") {
                             StatsAuthorsChart(books: periodBooks)
                         }
                     }
@@ -288,7 +288,8 @@ private enum StatsBookScope: String, CaseIterable, Identifiable {
         guard let interval else { return true }
         let eventDate: Date?
         switch self {
-        case .all, .tbr: eventDate = book.addedAt
+        case .all: eventDate = book.finishedReadingAt
+        case .tbr: eventDate = book.addedAt
         case .reading: eventDate = book.startedReadingAt
         case .finished: eventDate = book.finishedReadingAt
         case .dnf: eventDate = book.didNotFinishAt
