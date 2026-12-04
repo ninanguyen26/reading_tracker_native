@@ -129,9 +129,15 @@ struct LibraryStatsView: View {
         return candidates.compactMap { book in
             guard let rating = book.personalRatingQuarterStars else { return nil }
             if period != .allTime {
-                guard let interval, let ratedAt = book.personalRatingUpdatedAt,
-                      ratedAt >= interval.start, ratedAt < interval.end else { return nil }
-                guard book.finishedReadingAt != nil else { return nil }
+                if scope == .dnf {
+                    let eventDate = book.didNotFinishAt ?? book.addedAt
+                    guard let interval,
+                          eventDate >= interval.start, eventDate < interval.end else { return nil }
+                } else {
+                    guard let interval, let ratedAt = book.personalRatingUpdatedAt,
+                          ratedAt >= interval.start, ratedAt < interval.end else { return nil }
+                    guard book.finishedReadingAt != nil else { return nil }
+                }
             }
             return RatedBook(book: book, quarterStars: rating)
         }
@@ -289,7 +295,7 @@ private enum StatsBookScope: String, CaseIterable, Identifiable {
         guard let interval else { return true }
         let eventDate: Date?
         switch self {
-        case .all: eventDate = book.finishedReadingAt
+        case .all: eventDate = book.addedAt
         case .tbr: eventDate = book.addedAt
         case .reading: eventDate = book.startedReadingAt
         case .finished: eventDate = book.finishedReadingAt
