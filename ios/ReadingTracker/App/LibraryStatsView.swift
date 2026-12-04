@@ -131,6 +131,7 @@ struct LibraryStatsView: View {
             if period != .allTime {
                 guard let interval, let ratedAt = book.personalRatingUpdatedAt,
                       ratedAt >= interval.start, ratedAt < interval.end else { return nil }
+                guard book.finishedReadingAt != nil else { return nil }
             }
             return RatedBook(book: book, quarterStars: rating)
         }
