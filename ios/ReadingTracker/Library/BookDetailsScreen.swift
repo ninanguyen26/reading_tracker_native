@@ -11,6 +11,7 @@ struct BookDetailsScreen: View {
     let onOpenBook: (String) -> Void
     let onOpenAuthor: (String) -> Void
     let onOpenGenre: (BookGenre) -> Void
+    let onOpenTag: (String) -> Void
     let onOpenLocation: (Locator) -> Void
     @EnvironmentObject private var environment: AppEnvironment
     @State private var showingLookup = false
@@ -41,7 +42,7 @@ struct BookDetailsScreen: View {
     init(book: Book, coverURL: URL?, fromReader: Bool, libraryBooks: [Book],
          onRead: @escaping () -> Void, onDeleted: @escaping () -> Void, onOpenBook: @escaping (String) -> Void,
          onOpenAuthor: @escaping (String) -> Void, onOpenGenre: @escaping (BookGenre) -> Void,
-         onOpenLocation: @escaping (Locator) -> Void) {
+         onOpenTag: @escaping (String) -> Void, onOpenLocation: @escaping (Locator) -> Void) {
         _book = State(initialValue: book)
         self.coverURL = coverURL
         self.fromReader = fromReader
@@ -51,6 +52,7 @@ struct BookDetailsScreen: View {
         self.onOpenBook = onOpenBook
         self.onOpenAuthor = onOpenAuthor
         self.onOpenGenre = onOpenGenre
+        self.onOpenTag = onOpenTag
         self.onOpenLocation = onOpenLocation
     }
     private var languages: [String] { BookDetailsText.nonempty(book.languages) }
@@ -92,8 +94,8 @@ struct BookDetailsScreen: View {
                     about
                 case .myReading:
                     BookReadingActivity(book: book)
-                    thoughtsCard
                     overallMoodsCard
+                    thoughtsCard
                     ReactionHistory(bookID: book.id) { reaction in
                         openSavedLocation(try? Locator(jsonString: reaction.locator))
                     }
@@ -120,7 +122,7 @@ struct BookDetailsScreen: View {
         .disabled(deletingBook)
         .sheet(isPresented: $showingLookup) { OpenLibraryLookupScreen(book: book) { book = $0 } }
         .sheet(isPresented: $showingGenres) { BookGenreEditor(book: book) { book = $0 } }
-        .sheet(isPresented: $showingTags) { TagsEditor(book: book) { book = $0 } }
+        .sheet(isPresented: $showingTags) { TagsEditor(book: book, libraryTags: allLibraryTags) { book = $0 } }
         .sheet(isPresented: $showingShelves) { ManageBookShelvesSheet(bookID: book.id) }
         .personalReview(finishedBook: $finishedBook, bookToReview: $bookToReview)
         .alert("Couldn’t open this spot", isPresented: $savedLocationUnavailable) {
@@ -264,7 +266,7 @@ struct BookDetailsScreen: View {
             }
             .detailsCard()
         }
-        if !book.tags.isEmpty { tagsCard }
+        tagsCard
         if let warnings = book.hardcoverContentWarnings, !warnings.isEmpty {
             contentWarningsCard(warnings)
         }
@@ -544,6 +546,10 @@ struct BookDetailsScreen: View {
         .detailsCard()
     }
 
+    private var allLibraryTags: [String] {
+        Array(Set(libraryBooks.flatMap(\.tags))).sorted()
+    }
+
     private var tagsCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -555,7 +561,13 @@ struct BookDetailsScreen: View {
                 .buttonStyle(DetailsHeaderActionStyle())
                 .accessibilityLabel("Edit Tags")
             }
-            readingTagChips(book.tags)
+            if book.tags.isEmpty {
+                Text("No tags yet")
+                    .foregroundStyle(.secondary)
+                    .font(.subheadline)
+            } else {
+                readingTagChips(book.tags, tappable: true)
+            }
         }
         .detailsCard()
     }
@@ -585,10 +597,16 @@ struct BookDetailsScreen: View {
         .detailsCard()
     }
 
-    private func readingTagChips(_ tags: [String], lowercase: Bool = false) -> some View {
+    private func readingTagChips(_ tags: [String], lowercase: Bool = false, tappable: Bool = false) -> some View {
         DetailsFlowLayout(spacing: 8) {
             ForEach(tags, id: \.self) { tag in
-                detailChip(lowercase ? tag.lowercased() : tag)
+                if tappable {
+                    Button { onOpenTag(tag) } label: {
+                        detailChip(lowercase ? tag.lowercased() : tag, interactive: true)
+                    }
+                } else {
+                    detailChip(lowercase ? tag.lowercased() : tag)
+                }
             }
         }
     }

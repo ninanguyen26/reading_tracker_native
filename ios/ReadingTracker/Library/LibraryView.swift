@@ -34,6 +34,7 @@ struct LibraryView: View {
         case details(String, fromReader: Bool)
         case author(String)
         case genre(BookGenre)
+        case tag(String)
         case discover
         case mood(BookMood, isSurprise: Bool)
     }
@@ -207,6 +208,8 @@ struct LibraryView: View {
                     path.append(.author(author))
                 } onOpenGenre: { genre in
                     path.append(.genre(genre))
+                } onOpenTag: { tag in
+                    path.append(.tag(tag))
                 } onOpenLocation: { location in
                     guard path.last == route else { return }
                     if fromReader {
@@ -221,6 +224,8 @@ struct LibraryView: View {
             authorBooks(author)
         case .genre(let genre):
             genreBooks(genre)
+        case .tag(let tag):
+            tagBooks(tag)
         case .discover:
             DiscoverBooksScreen(library: model.books)
         case .mood(let mood, let isSurprise):
@@ -301,6 +306,38 @@ struct LibraryView: View {
         .foregroundStyle(AppPalette.text)
         .toolbarBackground(AppPalette.background, for: .navigationBar)
         .navigationTitle(genre.displayName)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+    }
+
+    private func tagBooks(_ tag: String) -> some View {
+        FilteredResults { query, focus in
+            let books = model.books.filter { $0.tags.contains(tag) }
+            let matches = books.matching(query.wrappedValue).sorted(by: model.sort)
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    searchField(query: query, focus: focus)
+                    sortMenu(isWishlist: false, disabled: books.isEmpty)
+                }
+                .modifier(LibrarySearchRowSpacing())
+
+                ScrollView {
+                    if matches.isEmpty {
+                        Text(books.isEmpty ? "No books with this tag." : "No books match \u{201C}\(query.wrappedValue)\u{201D}.")
+                            .foregroundStyle(AppPalette.secondaryText)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 40)
+                    }
+                    bookResults(matches, allowsSelection: false)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .accessibilityIdentifier("tag-results")
+            }
+        }
+        .background(AppPalette.background)
+        .foregroundStyle(AppPalette.text)
+        .toolbarBackground(AppPalette.background, for: .navigationBar)
+        .navigationTitle(tag)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
     }
