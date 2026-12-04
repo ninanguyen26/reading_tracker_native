@@ -76,7 +76,7 @@ struct LibraryStatsView: View {
                     }
 
                     if scope != .tbr && scope != .reading {
-                        statsSection("Most Read Authors") {
+                        statsSection("Authors with Most Books") {
                             StatsAuthorsChart(books: periodBooks)
                         }
                     }
