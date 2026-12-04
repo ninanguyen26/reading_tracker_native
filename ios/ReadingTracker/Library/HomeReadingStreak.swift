@@ -70,12 +70,12 @@ private enum StreakTier: Equatable {
     var glowColor: Color {
         switch self {
         case .none:      return .clear
-        case .warm:      return Color(red: 1.0, green: 0.70, blue: 0.20)
-        case .hot:       return Color(red: 1.0, green: 0.50, blue: 0.10)
-        case .blazing:   return Color(red: 1.0, green: 0.28, blue: 0.06)
-        case .inferno:   return Color(red: 0.95, green: 0.16, blue: 0.04)
-        case .legendary: return Color(red: 0.80, green: 0.06, blue: 0.06)
-        case .mythic:    return Color(red: 1.0,  green: 0.90, blue: 0.50)
+        case .warm:      return Color(hex: "#E8956D")
+        case .hot:       return Color(hex: "#D4612A")
+        case .blazing:   return Color(hex: "#C04020")
+        case .inferno:   return Color(hex: "#A02818")
+        case .legendary: return Color(hex: "#801A10")
+        case .mythic:    return Color(hex: "#5C0F08")
         }
     }
 
@@ -118,18 +118,32 @@ private enum StreakTier: Equatable {
 
     var flameStyle: AnyShapeStyle {
         switch self {
+        case .none:
+            return AnyShapeStyle(AppPalette.warning)
+        case .warm:
+            return AnyShapeStyle(LinearGradient(
+                colors: [Color(hex: "#F5C4A0"), Color(hex: "#E8956D")],
+                startPoint: .top, endPoint: .bottom))
+        case .hot:
+            return AnyShapeStyle(LinearGradient(
+                colors: [Color(hex: "#F0904A"), Color(hex: "#D4612A")],
+                startPoint: .top, endPoint: .bottom))
+        case .blazing:
+            return AnyShapeStyle(LinearGradient(
+                colors: [Color(hex: "#E06040"), Color(hex: "#C04020")],
+                startPoint: .top, endPoint: .bottom))
+        case .inferno:
+            return AnyShapeStyle(LinearGradient(
+                colors: [Color(hex: "#C84030"), Color(hex: "#A02818")],
+                startPoint: .top, endPoint: .bottom))
         case .legendary:
             return AnyShapeStyle(LinearGradient(
-                colors: [Color(red: 1.0, green: 0.88, blue: 0.28), Color(red: 1.0, green: 0.45, blue: 0.08)],
-                startPoint: .top, endPoint: .bottom
-            ))
+                colors: [Color(hex: "#A82C20"), Color(hex: "#801A10")],
+                startPoint: .top, endPoint: .bottom))
         case .mythic:
             return AnyShapeStyle(LinearGradient(
-                colors: [.white, Color(red: 1.0, green: 0.95, blue: 0.65), Color(red: 1.0, green: 0.45, blue: 0.08)],
-                startPoint: .top, endPoint: .bottom
-            ))
-        default:
-            return AnyShapeStyle(AppPalette.warning)
+                colors: [Color(hex: "#901C14"), Color(hex: "#5C0F08")],
+                startPoint: .top, endPoint: .bottom))
         }
     }
 }
@@ -268,7 +282,6 @@ private struct FlameIcon: View {
             .font(.title2)
             .foregroundStyle(tier.flameStyle)
             .frame(width: 42, height: 42)
-            .background(AppPalette.secondarySurface, in: Circle())
             .shadow(color: tier.glowColor.opacity(effectOpacity * 0.60), radius: tier.innerRadius)
             .shadow(color: tier.glowColor.opacity(effectOpacity * 0.35), radius: tier.midRadius)
             .shadow(color: tier.glowColor.opacity(effectOpacity * 0.15), radius: tier.outerRadius)
