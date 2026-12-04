@@ -1,4 +1,5 @@
 .DS_Store
+ios/ReadingTracker/Secrets.swift
 
 # Metadata service dependencies, local state and credentials
 backend/node_modules/

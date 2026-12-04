@@ -844,6 +844,35 @@ final class AppDatabase: Sendable {
         }
     }
 
+    func applyGoogleBooksManual(
+        id: String,
+        description: String?,
+        pageCount: Int?,
+        language: String?,
+        tags: [String]?,
+        genreDecision: GenreDecision?
+    ) async throws -> Book {
+        try await writer.write { db in
+            guard var book = try Book.fetchOne(db, key: id) else { throw OpenLibraryError.missingBook }
+            if let desc = description { book.description = desc }
+            if let count = pageCount, count > 0 {
+                book.pageCount = count
+                book.pageCountSource = .googleBooks
+                book.pageCountEditionKey = nil
+            }
+            if let lang = language, BookDetailsText.languageCode(lang) != nil {
+                book.languages = [lang]
+            }
+            if let tags { book.tags = tags }
+            if let decision = genreDecision, book.genreSource != "manual" {
+                book.genres = decision.genres
+                book.genreSource = decision.source
+            }
+            try book.update(db)
+            return book
+        }
+    }
+
     func saveTags(id: String, tags: [String]) async throws -> Book {
         try await writer.write { db in
             guard var book = try Book.fetchOne(db, key: id) else { throw OpenLibraryError.missingBook }
