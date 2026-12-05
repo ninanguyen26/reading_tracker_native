@@ -83,7 +83,7 @@ struct HomeDiscoverSection: View {
                         ForEach(picks) { pick in
                             Button { selection = pick } label: {
                                 DiscoveryCover(book: pick.book)
-                                    .frame(width: 96)
+                                    .frame(width: 76)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(pick.book.title)

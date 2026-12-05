@@ -5,6 +5,7 @@ struct ReadingStreakSummary {
 
     let currentDays: Int
     let longestDays: Int
+    let longestStreakEndDate: Date?
     let hasReadToday: Bool
     let recentDays: [Day]
 
@@ -37,6 +38,7 @@ struct ReadingStreakSummary {
         }
         var longestDays = 0
         var longestRun = 0
+        var longestStreakEndDate: Date?
         let sortedDays = completedDays.sorted()
         for day in sortedDays {
             let previous = calendar.date(byAdding: .day, value: -1, to: day)!
@@ -45,10 +47,13 @@ struct ReadingStreakSummary {
             } else {
                 longestRun = 1
             }
-            longestDays = max(longestDays, longestRun)
+            if longestRun > longestDays {
+                longestDays = longestRun
+                longestStreakEndDate = day
+            }
         }
 
-        return Self(currentDays: currentDays, longestDays: longestDays, hasReadToday: hasReadToday, recentDays: recentDays)
+        return Self(currentDays: currentDays, longestDays: longestDays, longestStreakEndDate: longestStreakEndDate, hasReadToday: hasReadToday, recentDays: recentDays)
     }
 }
 
@@ -201,6 +206,14 @@ struct HomeReadingStreak: View {
                     dayCell(day)
                 }
             }
+
+            if streak.longestDays > streak.currentDays, let endDate = streak.longestStreakEndDate {
+                HStack(alignment: .top, spacing: 0) {
+                    streakStatColumn("Longest streak", value: "\(streak.longestDays) day\(streak.longestDays == 1 ? "" : "s")")
+                    dividedStreakStatColumn("Ended on", value: endDate.formatted(.dateTime.month(.abbreviated).day()))
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -251,6 +264,30 @@ struct HomeReadingStreak: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(day.date.formatted(date: .complete, time: .omitted) + (day.isToday ? ", today" : ""))
         .accessibilityValue(day.isComplete ? "Reading streak completed" : "Reading streak not completed")
+    }
+
+    private func streakStatColumn(_ label: String, value: String) -> some View {
+        VStack(spacing: 2) {
+            Text(label)
+                .foregroundStyle(AppPalette.secondaryText)
+            Text(value)
+                .fontWeight(.semibold)
+                .foregroundStyle(AppPalette.text)
+        }
+        .font(.caption2)
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func dividedStreakStatColumn(_ label: String, value: String) -> some View {
+        streakStatColumn(label, value: value)
+            .overlay(alignment: .leading) {
+                Rectangle()
+                    .fill(AppPalette.border)
+                    .frame(width: 1)
+                    .accessibilityHidden(true)
+            }
     }
 
     private func streakTitle(_ days: Int) -> String {
