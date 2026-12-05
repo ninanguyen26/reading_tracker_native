@@ -13,6 +13,7 @@ struct LibraryView: View {
     @AppStorage("library-layout") private var layout: LibraryLayout = .grid
     @State private var showingImporter = false
     @State private var showingWishlistReview = false
+    @State private var showingDuplicateReview = false
     @State private var selectedTab: AppTab = .library
     @FocusState private var searchFocused: Bool
     @State private var bookToDelete: Book?
@@ -60,6 +61,11 @@ struct LibraryView: View {
     private var canReviewWishlistMatches: Bool {
         !model.wishlistSuggestions.isEmpty && path.isEmpty && !showingImporter &&
             finishedBook == nil && bookToReview == nil && model.errorMessage == nil
+    }
+
+    private var canReviewDuplicates: Bool {
+        !model.duplicateSuggestions.isEmpty && path.isEmpty && !showingImporter &&
+            !showingWishlistReview && finishedBook == nil && bookToReview == nil && model.errorMessage == nil
     }
 
     var body: some View {
@@ -171,6 +177,20 @@ struct LibraryView: View {
                     }
                     .id(suggestion.id)
                     .interactiveDismissDisabled()
+                }
+            }
+            .onChange(of: canReviewDuplicates) { showingDuplicateReview = $0 }
+            .overlay {
+                if showingDuplicateReview, let suggestion = model.duplicateSuggestions.first {
+                    Color.black.opacity(0.45)
+                        .ignoresSafeArea()
+                        .overlay {
+                            DuplicateImportReview(suggestion: suggestion, coverURL: model.coverURL(for: suggestion.existingBook)) { merge in
+                                try await model.resolveDuplicateSuggestion(suggestion, merge: merge)
+                            }
+                            .id(suggestion.id)
+                            .padding(32)
+                        }
                 }
             }
         }
@@ -1340,6 +1360,77 @@ private struct BookCardDetailsLayout: Layout {
         let contentProposal = ProposedViewSize(width: bounds.width, height: nil)
         subviews[0].place(at: CGPoint(x: bounds.midX, y: bounds.minY), anchor: .top, proposal: contentProposal)
         subviews[1].place(at: CGPoint(x: bounds.midX, y: bounds.maxY), anchor: .bottom, proposal: contentProposal)
+    }
+}
+
+struct DuplicateImportReview: View {
+    let suggestion: DuplicateImportSuggestion
+    let coverURL: URL?
+    let onResolve: (Bool) async throws -> Void
+    @State private var resolving = false
+    @State private var error: String?
+
+    var body: some View {
+        VStack(spacing: 20) {
+            BookCoverView(book: suggestion.existingBook, coverURL: coverURL, showsPlaceholderTitle: false)
+                .frame(width: 72)
+            Text("Already in Your Library")
+                .font(.system(.title3, design: .serif).weight(.semibold))
+                .multilineTextAlignment(.center)
+            if let error {
+                Text(error).font(.footnote).foregroundStyle(AppPalette.error)
+            }
+            HStack(spacing: 12) {
+                Button { resolve(merge: false) } label: {
+                    Text("Keep Separate")
+                        .font(.body.weight(.medium))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .foregroundStyle(AppPalette.text)
+                        .background(AppPalette.heatmapColors[1], in: Capsule())
+                }
+                .buttonStyle(.plain)
+                Button { resolve(merge: true) } label: {
+                    Text("Merge")
+                        .font(.body.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .foregroundStyle(AppPalette.onAccent)
+                        .background(AppPalette.accent, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(24)
+        .background {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(AppPalette.background)
+                .shadow(color: .black.opacity(0.18), radius: 24, y: 8)
+        }
+        .foregroundStyle(AppPalette.text)
+        .disabled(resolving)
+        .overlay { if resolving { ProgressView() } }
+    }
+
+    private func resolve(merge: Bool) {
+        resolving = true
+        error = nil
+        Task { @MainActor in
+            defer { resolving = false }
+            do { try await onResolve(merge) }
+            catch { self.error = error.localizedDescription }
+        }
+    }
+}
+
+private struct PresentationBackgroundModifier: ViewModifier {
+    let color: Color
+    func body(content: Content) -> some View {
+        if #available(iOS 16.4, *) {
+            content.presentationBackground(color)
+        } else {
+            content.background(color)
+        }
     }
 }
 

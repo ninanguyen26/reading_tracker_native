@@ -283,6 +283,9 @@ final class AppDatabase: Sendable {
         migrator.registerMigration("v26-normalize-unknown-author") { db in
             try db.execute(sql: "UPDATE book SET author = '' WHERE author = 'Unknown author'")
         }
+        migrator.registerMigration("v27-file-hash") { db in
+            try db.alter(table: "book") { $0.add(column: "fileHash", .text) }
+        }
         return migrator
     }
 
@@ -318,9 +321,33 @@ final class AppDatabase: Sendable {
         try await writer.write { try book.insert($0) }
     }
 
-    func insertImportedBook(_ imported: Book) async throws -> Book {
+    /// Returns the inserted book and any existing library book that appears to be a duplicate,
+    /// so the caller can prompt the user to merge or keep both.
+    func insertImportedBook(_ imported: Book) async throws -> (Book, duplicate: Book?) {
         try await writer.write { db in
             var book = imported
+
+            // Detect duplicate by file hash first, then by ISBN, then by title+author.
+            var duplicate: Book? = nil
+            if let hash = book.fileHash {
+                duplicate = try Book.filter(sql: "fileHash = ?", arguments: [hash]).fetchOne(db)
+            }
+            if duplicate == nil, let isbn = OpenLibraryISBN.equivalenceKey(book.isbn) {
+                let candidates = try Book.filter(sql: "isbn IS NOT NULL").fetchAll(db)
+                duplicate = candidates.first(where: { OpenLibraryISBN.equivalenceKey($0.isbn) == isbn })
+            }
+            if duplicate == nil {
+                let title = book.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let author = book.author.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if !title.isEmpty && !author.isEmpty {
+                    duplicate = try Book.fetchAll(db).first {
+                        $0.id != book.id &&
+                        $0.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == title &&
+                        $0.author.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == author
+                    }
+                }
+            }
+
             var wishlistID: Int?
             if book.hardcoverBookID == nil, let isbn = OpenLibraryISBN.equivalenceKey(book.isbn),
                let wishlist = try? Self.wishlistBooks(in: db) {
@@ -334,7 +361,37 @@ final class AppDatabase: Sendable {
             if let wishlistID {
                 try Self.removeWishlistBook(wishlistID, in: db)
             }
-            return book
+            return (book, duplicate)
+        }
+    }
+
+    /// Merges `imported` into `existing`: updates the existing book's file and fills missing metadata,
+    /// then deletes the imported book record. File cleanup is the caller's responsibility.
+    func mergeImportedDuplicate(imported: Book, into existing: Book) async throws {
+        try await writer.write { db in
+            guard var book = try Book.fetchOne(db, key: existing.id) else { return }
+            book.fileName = imported.fileName
+            book.coverFileName = imported.coverFileName ?? book.coverFileName
+            book.format = imported.format
+            book.size = imported.size
+            book.fileHash = imported.fileHash
+            if book.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { book.title = imported.title }
+            if book.author.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { book.author = imported.author }
+            if book.description == nil { book.description = imported.description }
+            if book.series.isEmpty { book.series = imported.series }
+            if book.subjects.isEmpty { book.subjects = imported.subjects }
+            if book.languages.isEmpty { book.languages = imported.languages }
+            if book.isbn == nil { book.isbn = imported.isbn }
+            if book.embeddedEditionYear == nil {
+                book.embeddedEditionYear = imported.embeddedEditionYear
+                book.didReadEmbeddedEditionYear = imported.didReadEmbeddedEditionYear
+            }
+            if book.pageCount == nil {
+                book.pageCount = imported.pageCount
+                book.pageCountSource = imported.pageCountSource
+            }
+            try book.update(db)
+            _ = try Book.deleteOne(db, key: imported.id)
         }
     }
 

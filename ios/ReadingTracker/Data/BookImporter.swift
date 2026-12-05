@@ -1,7 +1,14 @@
+import CryptoKit
 import Foundation
 import PDFKit
 import ReadiumShared
 import UIKit
+
+struct DuplicateImportSuggestion: Identifiable, Sendable {
+    let importedBook: Book
+    let existingBook: Book
+    var id: String { importedBook.id }
+}
 
 enum ImportError: LocalizedError, Equatable {
     case unsupportedFile(String)
@@ -51,7 +58,8 @@ final class BookImporter {
 
     /// Imports a file from anywhere: the Files picker, "Open in…", or the app bundle.
     @discardableResult
-    func importBook(from source: URL, onWishlistSuggestion: ((WishlistImportSuggestion) -> Void)? = nil) async throws -> Book {
+    func importBook(from source: URL, onWishlistSuggestion: ((WishlistImportSuggestion) -> Void)? = nil,
+                    onDuplicateDetected: ((DuplicateImportSuggestion) -> Void)? = nil) async throws -> Book {
         // Files from the picker or other apps are only readable inside this scope.
         let scoped = source.startAccessingSecurityScopedResource()
         defer { if scoped { source.stopAccessingSecurityScopedResource() } }
@@ -67,6 +75,7 @@ final class BookImporter {
         } catch {
             throw ImportError.copyFailed(name)
         }
+        let fileHash = Self.sha256(at: destination)
 
         var coverFileName: String?
         do {
@@ -88,7 +97,7 @@ final class BookImporter {
             let initialPages = format == .pdf
                 ? PDFDocument(url: destination).map { BookPageCount(count: $0.pageCount, source: .pdf) }
                 : BookPageCounter.embedded(publication)
-            let book = Book(
+            var book = Book(
                 id: id,
                 title: Self.clean(metadata.title) ?? Self.title(fromFileName: name),
                 author: Self.joinedAuthors(metadata.authors.map(\.name)),
@@ -113,7 +122,11 @@ final class BookImporter {
                 locator: nil,
                 progression: 0
             )
-            let imported = try await database.insertImportedBook(book)
+            book.fileHash = fileHash
+            let (imported, duplicate) = try await database.insertImportedBook(book)
+            if let duplicate, let onDuplicateDetected {
+                onDuplicateDetected(DuplicateImportSuggestion(importedBook: imported, existingBook: duplicate))
+            }
             Task { await updatePageCount(for: imported, publication: publication) }
             enrichAfterImport(imported, onWishlistSuggestion: onWishlistSuggestion)
             return imported
@@ -163,6 +176,19 @@ final class BookImporter {
     }
 
     func waitForMetadata(bookID: String) async { await enrichments[bookID]?.value }
+
+    func resolveDuplicateSuggestion(_ suggestion: DuplicateImportSuggestion, merge: Bool) async throws {
+        if merge {
+            enrichments.removeValue(forKey: suggestion.importedBook.id)?.cancel()
+            pageTasks.removeValue(forKey: suggestion.importedBook.id)?.cancel()
+            try await database.mergeImportedDuplicate(imported: suggestion.importedBook, into: suggestion.existingBook)
+            try? FileManager.default.removeItem(at: storage.url(for: suggestion.existingBook.fileName))
+            if let oldCover = suggestion.existingBook.coverFileName,
+               oldCover != suggestion.importedBook.coverFileName {
+                try? FileManager.default.removeItem(at: storage.url(for: oldCover))
+            }
+        }
+    }
 
     func resolveWishlistSuggestion(_ suggestion: WishlistImportSuggestion, savedBookID: Int?) async throws {
         let bookID = suggestion.id
@@ -434,6 +460,16 @@ final class BookImporter {
     private nonisolated static func fileSize(of url: URL) -> Int64 {
         let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size]) as? NSNumber
         return size?.int64Value ?? 0
+    }
+
+    private nonisolated static func sha256(at url: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while let chunk = try? handle.read(upToCount: 65536), !chunk.isEmpty {
+            hasher.update(data: chunk)
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     /// The first page of a PDF, as a cover image.

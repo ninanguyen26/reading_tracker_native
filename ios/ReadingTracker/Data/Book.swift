@@ -108,6 +108,7 @@ struct Book: Codable, Identifiable, Hashable, Sendable, FetchableRecord, Persist
     var personalRatingUpdatedAt: Date? = nil
     var personalThoughts: String? = nil
     var personalMoods: [BookMood]? = nil
+    var fileHash: String? = nil
 
     enum Columns {
         static let title = Column(CodingKeys.title)

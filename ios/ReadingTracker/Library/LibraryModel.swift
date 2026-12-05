@@ -42,6 +42,7 @@ final class LibraryModel: ObservableObject {
     }
     @Published private(set) var importing: [String] = []
     @Published private(set) var wishlistSuggestions: [WishlistImportSuggestion] = []
+    @Published private(set) var duplicateSuggestions: [DuplicateImportSuggestion] = []
     @Published var errorMessage: String?
 
     let environment: AppEnvironment
@@ -195,6 +196,8 @@ final class LibraryModel: ObservableObject {
                 do {
                     try await environment.importer.importBook(from: url) { [weak self] suggestion in
                         self?.wishlistSuggestions.append(suggestion)
+                    } onDuplicateDetected: { [weak self] suggestion in
+                        self?.duplicateSuggestions.append(suggestion)
                     }
                 } catch {
                     failures.append(error.localizedDescription)
@@ -209,6 +212,11 @@ final class LibraryModel: ObservableObject {
     func resolveWishlistSuggestion(_ suggestion: WishlistImportSuggestion, savedBookID: Int?) async throws {
         try await environment.importer.resolveWishlistSuggestion(suggestion, savedBookID: savedBookID)
         wishlistSuggestions.removeAll { $0.id == suggestion.id }
+    }
+
+    func resolveDuplicateSuggestion(_ suggestion: DuplicateImportSuggestion, merge: Bool) async throws {
+        try await environment.importer.resolveDuplicateSuggestion(suggestion, merge: merge)
+        duplicateSuggestions.removeAll { $0.id == suggestion.id }
     }
 
     func delete(_ book: Book) {
