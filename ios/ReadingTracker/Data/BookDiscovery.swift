@@ -49,7 +49,7 @@ struct WishlistImportSuggestion: Identifiable {
         let isbn = OpenLibraryISBN.equivalenceKey(book.isbn)
         let title = normalized(book.title)
         let author = normalized(book.author)
-        let hasTitleAndAuthor = !title.isEmpty && !author.isEmpty && author != "unknown author"
+        let hasTitleAndAuthor = !title.isEmpty && !author.isEmpty
         return wishlist.filter { saved in
             saved.id == suggestedBookID ||
                 isbn.map { saved.matchesISBN($0) } == true ||
@@ -133,7 +133,7 @@ enum BookDiscoveryClient {
             if let discovery = try await discover(bookID: bookID, language: language) { return discovery }
         }
         let isbn = OpenLibraryISBN.normalize(book.isbn)
-        guard isbn != nil || (!book.title.isEmpty && !book.author.isEmpty && book.author != "Unknown author") else { return nil }
+        guard isbn != nil || (!book.title.isEmpty && !book.author.isEmpty) else { return nil }
         let lookup = Lookup(isbn: isbn, title: String(book.title.prefix(500)), author: String(book.author.prefix(300)))
         var localizedLookup = lookup
         localizedLookup.language = language

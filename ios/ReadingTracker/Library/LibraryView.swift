@@ -1087,7 +1087,7 @@ private struct BookCell: View {
     }
 
     private var bookAccessibilityLabel: String {
-        let name = "\(book.title), by \(book.author)"
+        let name = book.author.isEmpty ? book.title : "\(book.title), by \(book.author)"
         let rating = book.personalRatingQuarterStars.map { "\(personalRatingNumber($0)) out of 5 stars" }
         let progressLabel = "\(progressPercentage) read"
         let details: [String?]
@@ -1199,11 +1199,13 @@ private struct BookCell: View {
             .multilineTextAlignment(.leading)
     }
 
-    private var bookAuthor: some View {
-        Text(book.author)
-            .font(.caption)
-            .foregroundStyle(AppPalette.secondaryText)
-            .lineLimit(1)
+    @ViewBuilder private var bookAuthor: some View {
+        if !book.author.isEmpty {
+            Text(book.author)
+                .font(.caption)
+                .foregroundStyle(AppPalette.secondaryText)
+                .lineLimit(1)
+        }
     }
 
     private var ratingStars: some View {

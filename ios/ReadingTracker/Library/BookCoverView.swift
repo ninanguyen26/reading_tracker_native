@@ -30,10 +30,12 @@ struct BookCoverView: View {
                             .font(.system(.headline, design: .serif))
                             .lineLimit(5)
                         Spacer()
-                        Text(book.author)
-                            .font(.caption)
-                            .opacity(0.8)
-                            .lineLimit(2)
+                        if !book.author.isEmpty {
+                            Text(book.author)
+                                .font(.caption)
+                                .opacity(0.8)
+                                .lineLimit(2)
+                        }
                     }
                     .foregroundStyle(AppPalette.text)
                     .padding(10)

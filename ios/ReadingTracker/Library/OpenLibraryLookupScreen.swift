@@ -22,7 +22,7 @@ struct OpenLibraryLookupScreen: View {
         self.book = book
         self.onSave = onSave
         _title = State(initialValue: book.title)
-        _author = State(initialValue: book.author == "Unknown author" ? "" : book.author)
+        _author = State(initialValue: book.author)
         _isbn = State(initialValue: book.isbn ?? "")
     }
 
@@ -169,7 +169,7 @@ private struct OpenLibraryEditionScreen: View {
             if let work {
                 Section {
                     NavigationLink("Use general book details") {
-                        OpenLibraryReviewScreen(book: book, metadata: OpenLibraryMetadata(work: work, edition: nil), onSave: onSave)
+                        OpenLibraryReviewScreen(book: book, metadata: OpenLibraryMetadata(work: work, edition: nil, authorNames: match.author_name), onSave: onSave)
                     }
                 } footer: {
                     Text("Choose your edition below to include its language and any edition-specific details.")
@@ -177,7 +177,7 @@ private struct OpenLibraryEditionScreen: View {
                 Section("Editions") {
                     ForEach(editions) { edition in
                         NavigationLink {
-                            OpenLibraryReviewScreen(book: book, metadata: OpenLibraryMetadata(work: work, edition: edition), onSave: onSave)
+                            OpenLibraryReviewScreen(book: book, metadata: OpenLibraryMetadata(work: work, edition: edition, authorNames: match.author_name), onSave: onSave)
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(edition.title ?? match.title)

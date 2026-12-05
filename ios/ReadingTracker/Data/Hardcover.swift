@@ -186,7 +186,7 @@ actor HardcoverClient: HardcoverEnriching {
         }
         #endif
         let isbn = OpenLibraryISBN.normalize(book.isbn)
-        guard isbn != nil || (!book.title.isEmpty && !book.author.isEmpty && book.author != "Unknown author") else { return nil }
+        guard isbn != nil || (!book.title.isEmpty && !book.author.isEmpty) else { return nil }
         return try await lookup(Lookup(isbn: isbn, title: String(book.title.prefix(500)), author: String(book.author.prefix(300))))
     }
 

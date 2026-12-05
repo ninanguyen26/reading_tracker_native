@@ -103,7 +103,7 @@ struct OpenLibraryRecord: Decodable, Identifiable {
 }
 
 enum OpenLibraryField: String, CaseIterable, Identifiable {
-    case description, series, subjects, languages
+    case author, description, series, subjects, languages
     var id: String { rawValue }
     var label: String { self == .languages ? "Language" : rawValue.capitalized }
 }
@@ -111,6 +111,7 @@ enum OpenLibraryField: String, CaseIterable, Identifiable {
 struct OpenLibraryMetadata {
     var workKey: String
     var editionKey: String?
+    var author: String
     var description: String?
     var series: [BookSeries]
     var subjects: [String]
@@ -119,9 +120,10 @@ struct OpenLibraryMetadata {
     private var workDescription: String?
     var exactEditionPages: BookPageCount? = nil
 
-    init(work: OpenLibraryRecord, edition: OpenLibraryRecord?, exactEdition: Bool = false) {
+    init(work: OpenLibraryRecord, edition: OpenLibraryRecord?, exactEdition: Bool = false, authorNames: [String]? = nil) {
         workKey = work.key
         editionKey = edition?.key
+        author = authorNames.map { $0.joined(separator: ", ") } ?? ""
         workDescription = BookDetailsText.description(work.description)
         description = BookDetailsText.description(edition?.description) ?? workDescription
         series = BookDetailsText.nonempty(edition?.series.isEmpty == false ? edition!.series : work.series)
@@ -129,6 +131,7 @@ struct OpenLibraryMetadata {
         subjects = BookDetailsText.nonempty(edition?.subjects.isEmpty == false ? edition!.subjects : work.subjects)
         // Work-level languages can describe many translations; only use a selected edition.
         languages = edition?.languages ?? []
+        sources[.author] = work.key
         sources[.description] = BookDetailsText.description(edition?.description) != nil ? edition?.key : work.key
         sources[.series] = edition?.series.isEmpty == false ? edition?.key : work.key
         sources[.subjects] = edition?.subjects.isEmpty == false ? edition?.key : work.key
@@ -141,6 +144,7 @@ struct OpenLibraryMetadata {
     func availableFields(for book: Book) -> [OpenLibraryField] {
         OpenLibraryField.allCases.filter {
             switch $0 {
+            case .author: book.author.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !author.isEmpty
             case .description: BookDetailsText.description(book.description) == nil && description != nil
             case .series: BookDetailsText.nonempty(book.series.map(\.name)).isEmpty && !series.isEmpty
             case .subjects: BookDetailsText.nonempty(book.subjects).isEmpty && !subjects.isEmpty
@@ -151,6 +155,7 @@ struct OpenLibraryMetadata {
 
     func value(for field: OpenLibraryField) -> String {
         switch field {
+        case .author: author
         case .description: description ?? ""
         case .series: series.map(\.name).joined(separator: " · ")
         case .subjects: subjects.joined(separator: " · ")
@@ -181,12 +186,15 @@ struct OpenLibraryMetadata {
         additions.remove(.description)
         if book.description != original.description { additions.insert(.description) }
         guard !additions.isEmpty else { return book }
+        if additions.contains(.author) { book.author = author }
         if additions.contains(.series) { book.series = series }
         if additions.contains(.subjects) { book.subjects = subjects }
         if additions.contains(.languages) { book.languages = languages }
         book.openLibraryWorkKey = workKey
         book.openLibraryEditionKey = editionKey
-        for field in additions where field != .description { book.openLibraryFields[field.rawValue] = sources[field] ?? workKey }
+        for field in additions where field != .description && field != .author {
+            book.openLibraryFields[field.rawValue] = sources[field] ?? workKey
+        }
         return book
     }
 }
@@ -284,7 +292,7 @@ actor OpenLibraryClient: OpenLibraryEnriching {
             return OpenLibraryMetadata(work: try await work(key), edition: nil)
         }
         guard let match = try await uniqueWork(title: book.title, author: book.author) else { return nil }
-        return OpenLibraryMetadata(work: try await work(match.key), edition: nil)
+        return OpenLibraryMetadata(work: try await work(match.key), edition: nil, authorNames: match.author_name)
     }
 
     func previewSynopsis(for book: DiscoveryBook, language: String) async throws -> String? {
@@ -313,13 +321,15 @@ actor OpenLibraryClient: OpenLibraryEnriching {
 
     private func uniqueWork(title: String, author: String) async throws -> OpenLibraryMatch? {
         let normalizedTitle = Self.matchText(title)
-        let normalizedAuthor = Self.matchText(author)
-        guard !normalizedTitle.isEmpty, !normalizedAuthor.isEmpty, author != "Unknown author" else { return nil }
+        guard !normalizedTitle.isEmpty else { return nil }
+        let authorIsKnown = !author.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let results = try await search(title: title, author: author, isbn: "")
         let matches = results.filter {
-            Self.matchText($0.title) == normalizedTitle &&
-            (Self.matchText(($0.author_name ?? []).joined(separator: ", ")) == normalizedAuthor ||
-             ($0.author_name ?? []).contains { Self.matchText($0) == normalizedAuthor })
+            guard Self.matchText($0.title) == normalizedTitle else { return false }
+            guard authorIsKnown else { return true }
+            let normalizedAuthor = Self.matchText(author)
+            return Self.matchText(($0.author_name ?? []).joined(separator: ", ")) == normalizedAuthor ||
+                   ($0.author_name ?? []).contains { Self.matchText($0) == normalizedAuthor }
         }
         return Set(matches.map(\.key)).count == 1 ? matches.first : nil
     }

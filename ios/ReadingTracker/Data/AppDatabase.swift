@@ -280,6 +280,9 @@ final class AppDatabase: Sendable {
         migrator.registerMigration("v25-tags") { db in
             try db.alter(table: "book") { $0.add(column: "tags", .text).notNull().defaults(to: "[]") }
         }
+        migrator.registerMigration("v26-normalize-unknown-author") { db in
+            try db.execute(sql: "UPDATE book SET author = '' WHERE author = 'Unknown author'")
+        }
         return migrator
     }
 

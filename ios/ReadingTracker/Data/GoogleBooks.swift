@@ -56,7 +56,7 @@ actor GoogleBooksClient: GoogleBooksEnriching {
         if let isbn = OpenLibraryISBN.normalize(book.isbn) {
             if let result = try await search(query: "isbn:\(isbn)", exact: nil) { return result }
         }
-        guard !book.title.isEmpty, book.author != "Unknown author" else { return nil }
+        guard !book.title.isEmpty, !book.author.isEmpty else { return nil }
         let title = String(book.title.prefix(300))
         let author = String((book.author.components(separatedBy: ",").first ?? book.author).prefix(200))
         return try await search(

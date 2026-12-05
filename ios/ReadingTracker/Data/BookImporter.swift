@@ -423,7 +423,7 @@ final class BookImporter {
                     .lowercased(with: Locale(identifier: "en_US_POSIX"))
                 return seen.insert(comparisonKey).inserted ? cleaned : nil
             }
-        return authors.isEmpty ? "Unknown author" : authors.joined(separator: ", ")
+        return authors.joined(separator: ", ")
     }
 
     private nonisolated static func clean(_ text: String?) -> String? {
