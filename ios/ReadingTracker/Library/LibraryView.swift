@@ -12,6 +12,8 @@ struct LibraryView: View {
     @ObservedObject var model: LibraryModel
     @AppStorage("library-layout") private var layout: LibraryLayout = .grid
     @State private var showingImporter = false
+    @State private var showingScanner = false
+    @State private var addMenuExpanded = false
     @State private var showingWishlistReview = false
     @State private var showingDuplicateReview = false
     @State private var selectedTab: AppTab = .library
@@ -64,7 +66,7 @@ struct LibraryView: View {
     }
 
     private var canReviewDuplicates: Bool {
-        !model.duplicateSuggestions.isEmpty && path.isEmpty && !showingImporter &&
+        !model.duplicateSuggestions.isEmpty && path.isEmpty && !showingImporter && !showingScanner &&
             !showingWishlistReview && finishedBook == nil && bookToReview == nil && model.errorMessage == nil
     }
 
@@ -74,12 +76,23 @@ struct LibraryView: View {
                 rootContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .clipped()
+                    .overlay {
+                        if addMenuExpanded {
+                            Color.black.opacity(0.4)
+                                .ignoresSafeArea()
+                                .onTapGesture {
+                                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { addMenuExpanded = false }
+                                }
+                        }
+                    }
                 if selecting {
                     selectionBar
                 } else {
-                    AppNavigationBar(selection: $selectedTab) {
-                        searchFocused = false
-                        showingImporter = true
+                    AppNavigationBar(selection: $selectedTab, addExpanded: addMenuExpanded) {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                            searchFocused = false
+                            addMenuExpanded.toggle()
+                        }
                     }
                 }
             }
@@ -193,7 +206,41 @@ struct LibraryView: View {
                         }
                 }
             }
+            .overlay(alignment: .bottom) {
+                if addMenuExpanded {
+                    HStack(spacing: 32) {
+                        addMenuButton(icon: "barcode.viewfinder", label: "Scan") {
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { addMenuExpanded = false }
+                            showingScanner = true
+                        }
+                        addMenuButton(icon: "doc.badge.plus", label: "Import") {
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { addMenuExpanded = false }
+                            showingImporter = true
+                        }
+                    }
+                    .padding(.bottom, 86)
+                    .transition(.scale(scale: 0.6, anchor: .bottom).combined(with: .opacity))
+                }
+            }
+            .fullScreenCover(isPresented: $showingScanner) {
+                ISBNScannerScreen(isPresented: $showingScanner) { isbn in
+                    model.importPhysicalBook(isbn: isbn)
+                }
+            }
         }
+    }
+
+    private func addMenuButton(icon: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(label, systemImage: icon)
+                .font(.system(.subheadline, weight: .semibold))
+                .padding(.horizontal, 22)
+                .padding(.vertical, 14)
+                .foregroundStyle(.white)
+                .background(AppPalette.addButtonFill, in: Capsule())
+                .overlay(Capsule().strokeBorder(AppPalette.addButtonEdge, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder private func destination(_ route: Route) -> some View {
@@ -853,10 +900,19 @@ struct LibraryView: View {
     }
 
     private func bookLink(_ book: Book) -> some View {
-        NavigationLink(value: Route.reader(book.id)) {
-            BookCell(book: book, coverURL: model.coverURL(for: book))
+        Group {
+            if book.format == .physical {
+                Button { showDetails(for: book) } label: {
+                    BookCell(book: book, coverURL: model.coverURL(for: book))
+                }
+                .buttonStyle(.plain)
+            } else {
+                NavigationLink(value: Route.reader(book.id)) {
+                    BookCell(book: book, coverURL: model.coverURL(for: book))
+                }
+                .buttonStyle(.plain)
+            }
         }
-        .buttonStyle(.plain)
         .contextMenu { bookActions(book) }
         .accessibilityAction(named: "Book Details") { showDetails(for: book) }
     }
@@ -867,10 +923,15 @@ struct LibraryView: View {
                 selectableBook(book, layout: .card)
             } else {
                 ZStack(alignment: .topTrailing) {
-                    NavigationLink(value: Route.reader(book.id)) {
-                        cardCell(book, showsMenu: true)
+                    if book.format == .physical {
+                        Button { showDetails(for: book) } label: { cardCell(book, showsMenu: true) }
+                            .buttonStyle(.plain)
+                    } else {
+                        NavigationLink(value: Route.reader(book.id)) {
+                            cardCell(book, showsMenu: true)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
 
                     Menu { bookActions(book, includesDetails: false) } label: {
                         Image(systemName: "ellipsis")
@@ -883,10 +944,12 @@ struct LibraryView: View {
                 }
 
                 HStack(spacing: 8) {
-                    NavigationLink(value: Route.reader(book.id)) {
-                        Label(book.readingStatus == .reading ? "Continue Reading" : "Read Book", systemImage: "book")
+                    if book.format != .physical {
+                        NavigationLink(value: Route.reader(book.id)) {
+                            Label(book.readingStatus == .reading ? "Continue Reading" : "Read Book", systemImage: "book")
+                        }
+                        .buttonStyle(LibraryCardActionStyle(outlined: false))
                     }
-                    .buttonStyle(LibraryCardActionStyle(outlined: false))
 
                     Button { showDetails(for: book) } label: {
                         Label("Book Details", systemImage: "info.circle")

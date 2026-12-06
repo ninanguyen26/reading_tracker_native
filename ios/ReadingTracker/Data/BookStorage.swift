@@ -20,7 +20,9 @@ struct BookStorage: Sendable {
     }
 
     func removeFiles(of book: Book) {
-        try? FileManager.default.removeItem(at: url(for: book.fileName))
+        if !book.fileName.isEmpty {
+            try? FileManager.default.removeItem(at: url(for: book.fileName))
+        }
         if let cover = book.coverFileName {
             try? FileManager.default.removeItem(at: url(for: cover))
         }

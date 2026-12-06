@@ -16,26 +16,29 @@ enum AppTab: String, CaseIterable {
 
 struct AppNavigationBar: View {
     @Binding var selection: AppTab
-    let addBooks: () -> Void
+    var addExpanded: Bool = false
+    let onAdd: () -> Void
 
     var body: some View {
         HStack(spacing: 0) {
             tab(.home)
             tab(.library)
-            Button(action: addBooks) {
+            Button(action: onAdd) {
                 ZStack {
                     Capsule().fill(.white).frame(width: 1.5, height: 20)
                     Capsule().fill(.white).frame(width: 20, height: 1.5)
                 }
-                    .frame(width: 60, height: 60)
-                    .background(
-                        RadialGradient(colors: [AppPalette.addButtonHighlight, AppPalette.addButtonFill, AppPalette.addButtonEdge], center: .init(x: 0.35, y: 0.3), startRadius: 0, endRadius: 60),
-                        in: Circle()
-                    )
-                    .overlay(Circle().strokeBorder(AppPalette.addButtonEdge, lineWidth: 1))
+                .rotationEffect(addExpanded ? .degrees(45) : .zero)
+                .animation(.spring(response: 0.3, dampingFraction: 0.7), value: addExpanded)
+                .frame(width: 60, height: 60)
+                .background(
+                    RadialGradient(colors: [AppPalette.addButtonHighlight, AppPalette.addButtonFill, AppPalette.addButtonEdge], center: .init(x: 0.35, y: 0.3), startRadius: 0, endRadius: 60),
+                    in: Circle()
+                )
+                .overlay(Circle().strokeBorder(AppPalette.addButtonEdge, lineWidth: 1))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Add Books")
+            .accessibilityLabel(addExpanded ? "Close" : "Add Books")
             .offset(y: -10)
             .frame(maxWidth: .infinity)
             tab(.stats)
@@ -177,7 +180,7 @@ struct AppNavigationBar_Previews: PreviewProvider {
     static var previews: some View {
         ZStack(alignment: .bottom) {
             AppPalette.background.ignoresSafeArea()
-            AppNavigationBar(selection: .constant(.library), addBooks: {})
+            AppNavigationBar(selection: .constant(.library)) {}
         }
         .tint(AppPalette.accent)
         .previewDisplayName("Navigation")

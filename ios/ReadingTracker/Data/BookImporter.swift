@@ -14,12 +14,14 @@ enum ImportError: LocalizedError, Equatable {
     case unsupportedFile(String)
     case copyFailed(String)
     case wishlistMatchUnavailable
+    case physicalBookNotFound
 
     var errorDescription: String? {
         switch self {
-        case .unsupportedFile(let name): "“\(name)” isn’t an EPUB or PDF file."
-        case .copyFailed(let name): "“\(name)” couldn’t be copied into your library."
+        case .unsupportedFile(let name): "\u{201C}\(name)\u{201D} isn\u{2019}t an EPUB or PDF file."
+        case .copyFailed(let name): "\u{201C}\(name)\u{201D} couldn\u{2019}t be copied into your library."
         case .wishlistMatchUnavailable: "This Wishlist match is no longer available."
+        case .physicalBookNotFound: "No book was found for this barcode. Try importing an ebook file instead."
         }
     }
 }
@@ -86,6 +88,7 @@ final class BookImporter {
             switch format {
             case .epub: isbn = await Self.epubISBN(in: publication)
             case .pdf: isbn = pdfMetadata?.isbn ?? OpenLibraryISBN.normalize(metadata.identifier)
+            case .physical: isbn = nil
             }
             let cover = format == .pdf
                 ? Self.renderPDFCover(at: destination)
@@ -182,7 +185,9 @@ final class BookImporter {
             enrichments.removeValue(forKey: suggestion.importedBook.id)?.cancel()
             pageTasks.removeValue(forKey: suggestion.importedBook.id)?.cancel()
             try await database.mergeImportedDuplicate(imported: suggestion.importedBook, into: suggestion.existingBook)
-            try? FileManager.default.removeItem(at: storage.url(for: suggestion.existingBook.fileName))
+            if !suggestion.existingBook.fileName.isEmpty {
+                try? FileManager.default.removeItem(at: storage.url(for: suggestion.existingBook.fileName))
+            }
             if let oldCover = suggestion.existingBook.coverFileName,
                oldCover != suggestion.importedBook.coverFileName {
                 try? FileManager.default.removeItem(at: storage.url(for: oldCover))
@@ -224,6 +229,8 @@ final class BookImporter {
                     if FileManager.default.isReadableFile(atPath: url.path) {
                         try await database.saveEmbeddedPublicationYear(id: id, year: PDFBookMetadata(url: url).editionYear)
                     }
+                case .physical:
+                    break
                 }
             } catch { /* The catalog may still know the year if the file could not be read. */ }
         }
@@ -385,6 +392,61 @@ final class BookImporter {
         }
     }
 
+    func importPhysicalBook(isbn: String, onDuplicateDetected: ((DuplicateImportSuggestion) -> Void)? = nil) async throws -> Book {
+        let normalizedISBN = OpenLibraryISBN.normalize(isbn) ?? isbn
+
+        var title: String?
+        var author: String?
+
+        if let info = await Self.openLibraryBookInfo(isbn: normalizedISBN) {
+            title = info.title
+            if !info.author.isEmpty { author = info.author }
+        }
+
+        if title == nil, let info = await Self.googleBooksInfo(isbn: normalizedISBN) {
+            title = info.title
+            if author == nil, !info.author.isEmpty { author = info.author }
+        }
+
+        guard let title, !title.isEmpty else { throw ImportError.physicalBookNotFound }
+
+        let id = UUID().uuidString
+        let coverFileName = await Self.downloadCover(isbn: normalizedISBN, id: id, storage: storage)
+        var book = Book(
+            id: id,
+            title: title,
+            author: author ?? "",
+            format: .physical,
+            fileName: "",
+            coverFileName: coverFileName,
+            isbn: normalizedISBN,
+            size: 0,
+            addedAt: Date(),
+            lastOpenedAt: nil,
+            locator: nil,
+            progression: 0
+        )
+        book.didReadEmbeddedEditionYear = true
+
+        let (imported, duplicate) = try await database.insertImportedBook(book)
+        if let duplicate, let onDuplicateDetected {
+            onDuplicateDetected(DuplicateImportSuggestion(importedBook: imported, existingBook: duplicate))
+        }
+        enrichAfterImport(imported, onWishlistSuggestion: nil)
+        return imported
+    }
+
+    func recoverMissingCovers() async {
+        guard let books = try? await database.allBooks() else { return }
+        for book in books {
+            guard let coverFileName = book.coverFileName,
+                  let isbn = book.isbn,
+                  !FileManager.default.fileExists(atPath: storage.url(for: coverFileName).path) else { continue }
+            guard let newFileName = await Self.downloadCover(isbn: isbn, id: book.id, storage: storage) else { continue }
+            try? await database.setCoverFileName(id: book.id, coverFileName: newFileName)
+        }
+    }
+
     // MARK: Helpers
 
     private static func epubISBN(in publication: Publication) async -> String? {
@@ -478,5 +540,77 @@ final class BookImporter {
         let bounds = page.bounds(for: .mediaBox)
         let scale = coverSize.width / max(bounds.width, 1)
         return page.thumbnail(of: CGSize(width: bounds.width * scale, height: bounds.height * scale), for: .mediaBox)
+    }
+
+    private nonisolated static func downloadCover(isbn: String, id: String, storage: BookStorage) async -> String? {
+        guard let url = URL(string: "https://covers.openlibrary.org/b/isbn/\(isbn)-L.jpg"),
+              let (data, resp) = try? await URLSession.shared.data(from: url),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              data.count > 1000 else { return nil }  // tiny response = no cover placeholder
+        let fileName = "\(id)-cover.jpg"
+        try? data.write(to: storage.url(for: fileName))
+        return fileName
+    }
+
+    private nonisolated static func openLibraryBookInfo(isbn: String) async -> (title: String, author: String)? {
+        struct EditionResponse: Decodable {
+            struct WorkRef: Decodable { var key: String }
+            var title: String?
+            var works: [WorkRef]?
+        }
+        struct WorkResponse: Decodable {
+            struct AuthorEntry: Decodable {
+                struct AuthorRef: Decodable { var key: String }
+                var author: AuthorRef
+            }
+            var authors: [AuthorEntry]?
+        }
+        struct AuthorResponse: Decodable { var name: String? }
+
+        guard let url = URL(string: "https://openlibrary.org/isbn/\(isbn).json"),
+              let (data, resp) = try? await URLSession.shared.data(from: url),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let edition = try? JSONDecoder().decode(EditionResponse.self, from: data),
+              let title = edition.title, !title.isEmpty else { return nil }
+
+        var authorName = ""
+        if let workKey = edition.works?.first?.key,
+           let workURL = URL(string: "https://openlibrary.org\(workKey).json"),
+           let (workData, workResp) = try? await URLSession.shared.data(from: workURL),
+           (workResp as? HTTPURLResponse)?.statusCode == 200,
+           let work = try? JSONDecoder().decode(WorkResponse.self, from: workData),
+           let authorKey = work.authors?.first?.author.key,
+           let authorURL = URL(string: "https://openlibrary.org\(authorKey).json"),
+           let (authorData, authorResp) = try? await URLSession.shared.data(from: authorURL),
+           (authorResp as? HTTPURLResponse)?.statusCode == 200,
+           let authorRecord = try? JSONDecoder().decode(AuthorResponse.self, from: authorData),
+           let name = authorRecord.name {
+            authorName = name
+        }
+
+        return (title, authorName)
+    }
+
+    private nonisolated static func googleBooksInfo(isbn: String) async -> (title: String, author: String)? {
+        struct Response: Decodable {
+            struct Item: Decodable {
+                struct VolumeInfo: Decodable {
+                    var title: String?
+                    var authors: [String]?
+                }
+                var volumeInfo: VolumeInfo
+            }
+            var items: [Item]?
+        }
+
+        guard let url = URL(string: "https://www.googleapis.com/books/v1/volumes?q=isbn:\(isbn)"),
+              let (data, resp) = try? await URLSession.shared.data(from: url),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let response = try? JSONDecoder().decode(Response.self, from: data),
+              let item = response.items?.first,
+              let title = item.volumeInfo.title, !title.isEmpty else { return nil }
+
+        let author = item.volumeInfo.authors?.joined(separator: ", ") ?? ""
+        return (title, author)
     }
 }

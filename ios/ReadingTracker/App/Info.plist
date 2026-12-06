@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>NSCameraUsageDescription</key>
+    <string>Scan a book's ISBN barcode to add it to your library.</string>
     <key>MetadataServiceURL</key>
     <string>$(METADATA_SERVICE_URL)</string>
 	<key>CFBundleDevelopmentRegion</key>

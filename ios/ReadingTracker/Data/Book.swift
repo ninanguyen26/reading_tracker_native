@@ -4,9 +4,20 @@ import GRDB
 enum BookFormat: String, Codable, DatabaseValueConvertible, Sendable {
     case epub
     case pdf
+    case physical
 
-    var fileExtension: String { rawValue }
-    var label: String { rawValue.uppercased() }
+    var fileExtension: String {
+        switch self {
+        case .epub, .pdf: rawValue
+        case .physical: ""
+        }
+    }
+    var label: String {
+        switch self {
+        case .epub, .pdf: rawValue.uppercased()
+        case .physical: "Physical"
+        }
+    }
 }
 
 enum ReadingStatus: String, Codable, CaseIterable, Identifiable, DatabaseValueConvertible, Sendable {

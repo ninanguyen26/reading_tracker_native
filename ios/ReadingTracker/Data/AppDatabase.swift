@@ -403,6 +403,14 @@ final class AppDatabase: Sendable {
         try await writer.read { try Book.fetchAll($0) }
     }
 
+    func setCoverFileName(id: String, coverFileName: String?) async throws {
+        try await writer.write { db in
+            guard var book = try Book.fetchOne(db, key: id) else { return }
+            book.coverFileName = coverFileName
+            try book.update(db)
+        }
+    }
+
     func deleteBook(id: String) async throws {
         _ = try await writer.write { try Book.deleteOne($0, key: id) }
     }

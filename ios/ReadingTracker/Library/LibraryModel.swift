@@ -74,6 +74,7 @@ final class LibraryModel: ObservableObject {
                 self?.errorMessage = "Your shelves couldn’t be loaded. \(error.localizedDescription)"
             }
         }
+        Task { [weak self] in await self?.environment.importer.recoverMissingCovers() }
     }
 
     deinit {
@@ -185,6 +186,18 @@ final class LibraryModel: ObservableObject {
 
     func coverURL(for book: Book) -> URL? {
         book.coverFileName.map(environment.storage.url(for:))
+    }
+
+    func importPhysicalBook(isbn: String) {
+        Task {
+            do {
+                try await environment.importer.importPhysicalBook(isbn: isbn) { [weak self] suggestion in
+                    self?.duplicateSuggestions.append(suggestion)
+                }
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 
     func importFiles(_ urls: [URL]) {
