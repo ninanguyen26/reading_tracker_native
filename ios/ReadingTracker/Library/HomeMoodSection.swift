@@ -12,7 +12,7 @@ struct HomeMoodSection: View {
         let feedbackBooks = (try? JSONDecoder().decode([Int: RecommendationCandidate].self, from: storedFeedbackBooks)) ?? [:]
         let seeds = HomeRecommendations.seeds(library: library, feedback: feedback, feedbackBooks: feedbackBooks)
         let moods = HomeRecommendations.orderedMoods(library: library, similarMoods: similarMoods)
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             Text("In the mood for…")
                 .font(.system(.title2, design: .serif).weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
@@ -65,7 +65,7 @@ struct HomeMoodSection: View {
                     .minimumScaleFactor(0.75)
             }
             .padding(.horizontal, 12)
-            .frame(minHeight: 44)
+            .padding(.vertical, 6)
             .foregroundStyle(AppPalette.text)
             .background(AppPalette.secondarySurface, in: RoundedRectangle(cornerRadius: 12))
             .contentShape(Rectangle())

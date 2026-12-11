@@ -75,80 +75,36 @@ private enum StreakTier: Equatable {
     var glowColor: Color {
         switch self {
         case .none:      return .clear
-        case .warm:      return Color(hex: "#E8956D")
-        case .hot:       return Color(hex: "#D4612A")
-        case .blazing:   return Color(hex: "#C04020")
-        case .inferno:   return Color(hex: "#A02818")
-        case .legendary: return Color(hex: "#801A10")
-        case .mythic:    return Color(hex: "#5C0F08")
+        case .warm:      return Color(hex: "#FFAD60")
+        case .hot:       return Color(hex: "#FF7733")
+        case .blazing:   return Color(hex: "#E84020")
+        case .inferno:   return Color(hex: "#BF1C0A")
+        case .legendary: return Color(hex: "#8A0A05")
+        case .mythic:    return Color(hex: "#540504")
         }
     }
 
-    var innerRadius: CGFloat {
+    var circleOpacity: Double {
         switch self {
-        case .none: return 0;  case .warm: return 4;   case .hot: return 6
-        case .blazing: return 8; case .inferno: return 10
-        case .legendary: return 13; case .mythic: return 16
+        case .none: return 0
+        case .warm: return 0.18
+        case .hot: return 0.20
+        case .blazing: return 0.20
+        case .inferno: return 0.22
+        case .legendary: return 0.25
+        case .mythic: return 0.28
         }
     }
-
-    var midRadius: CGFloat {
-        switch self {
-        case .none: return 0;  case .warm: return 9;   case .hot: return 13
-        case .blazing: return 17; case .inferno: return 21
-        case .legendary: return 26; case .mythic: return 32
-        }
-    }
-
-    var outerRadius: CGFloat {
-        switch self {
-        case .none: return 0;  case .warm: return 15;  case .hot: return 22
-        case .blazing: return 29; case .inferno: return 36
-        case .legendary: return 44; case .mythic: return 54
-        }
-    }
-
-    var pulseSpeed: Double {
-        switch self {
-        case .none, .warm: return 0
-        case .hot:         return 1.8
-        case .blazing:     return 1.4
-        case .inferno:     return 1.1
-        case .legendary:   return 0.9
-        case .mythic:      return 0.7
-        }
-    }
-
-    var hasPulse: Bool { pulseSpeed > 0 }
 
     var flameStyle: AnyShapeStyle {
         switch self {
-        case .none:
-            return AnyShapeStyle(AppPalette.warning)
-        case .warm:
-            return AnyShapeStyle(LinearGradient(
-                colors: [Color(hex: "#F5C4A0"), Color(hex: "#E8956D")],
-                startPoint: .top, endPoint: .bottom))
-        case .hot:
-            return AnyShapeStyle(LinearGradient(
-                colors: [Color(hex: "#F0904A"), Color(hex: "#D4612A")],
-                startPoint: .top, endPoint: .bottom))
-        case .blazing:
-            return AnyShapeStyle(LinearGradient(
-                colors: [Color(hex: "#E06040"), Color(hex: "#C04020")],
-                startPoint: .top, endPoint: .bottom))
-        case .inferno:
-            return AnyShapeStyle(LinearGradient(
-                colors: [Color(hex: "#C84030"), Color(hex: "#A02818")],
-                startPoint: .top, endPoint: .bottom))
-        case .legendary:
-            return AnyShapeStyle(LinearGradient(
-                colors: [Color(hex: "#A82C20"), Color(hex: "#801A10")],
-                startPoint: .top, endPoint: .bottom))
-        case .mythic:
-            return AnyShapeStyle(LinearGradient(
-                colors: [Color(hex: "#901C14"), Color(hex: "#5C0F08")],
-                startPoint: .top, endPoint: .bottom))
+        case .none:      return AnyShapeStyle(Color(hex: "#8E8E93"))
+        case .warm:      return AnyShapeStyle(Color(hex: "#FFAD60"))
+        case .hot:       return AnyShapeStyle(Color(hex: "#FF7733"))
+        case .blazing:   return AnyShapeStyle(Color(hex: "#E84020"))
+        case .inferno:   return AnyShapeStyle(Color(hex: "#BF1C0A"))
+        case .legendary: return AnyShapeStyle(Color(hex: "#8A0A05"))
+        case .mythic:    return AnyShapeStyle(Color(hex: "#540504"))
         }
     }
 }
@@ -296,10 +252,11 @@ struct HomeReadingStreak: View {
 
     private func streakMessage(_ streak: ReadingStreakSummary) -> String {
         if streak.hasReadToday {
-            if streak.longestDays > 0 {
-                return "Personal best: \(streak.longestDays) day\(streak.longestDays == 1 ? "" : "s")"
+            if streak.currentDays >= streak.longestDays {
+                return "You're on your best streak yet."
             }
-            return "You kept your streak alive today."
+            let gap = streak.longestDays - streak.currentDays
+            return "\(gap) day\(gap == 1 ? "" : "s") to beat your record."
         }
         if streak.currentDays == 0 {
             return "Read for 1 minute today to begin."
@@ -312,33 +269,17 @@ private struct FlameIcon: View {
     let tier: StreakTier
     let isAlive: Bool
 
-    @State private var glowOpacity: Double = 1.0
-
     var body: some View {
         Image(systemName: "flame.fill")
             .font(.title2)
             .foregroundStyle(tier.flameStyle)
             .frame(width: 42, height: 42)
-            .shadow(color: tier.glowColor.opacity(effectOpacity * 0.60), radius: tier.innerRadius)
-            .shadow(color: tier.glowColor.opacity(effectOpacity * 0.35), radius: tier.midRadius)
-            .shadow(color: tier.glowColor.opacity(effectOpacity * 0.15), radius: tier.outerRadius)
+            .background(
+                Circle()
+                    .fill(isAlive && tier != .none ? tier.glowColor.opacity(tier.circleOpacity) : AppPalette.background)
+            )
             .accessibilityHidden(true)
-            .onAppear(perform: startAnimation)
-            .onChange(of: isAlive) { _ in startAnimation() }
     }
 
-    private var effectOpacity: Double {
-        guard tier != .none else { return 0 }
-        return (isAlive ? 1.0 : 0.4) * glowOpacity
-    }
 
-    private func startAnimation() {
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) { glowOpacity = 1.0 }
-        guard tier.hasPulse && isAlive else { return }
-        withAnimation(.easeInOut(duration: tier.pulseSpeed).repeatForever(autoreverses: true)) {
-            glowOpacity = 0.65
-        }
-    }
 }
