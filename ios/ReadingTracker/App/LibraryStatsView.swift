@@ -76,8 +76,9 @@ struct LibraryStatsView: View {
                     }
 
                     if scope != .tbr && scope != .reading {
-                        statsSection("Authors with Most Books") {
-                            StatsAuthorsChart(books: periodBooks)
+                        VStack(alignment: .leading, spacing: 12) {
+                            statsHeading("Authors")
+                            StatsAuthorsSection(books: periodBooks, scope: scope, period: period)
                         }
                     }
 
@@ -134,9 +135,8 @@ struct LibraryStatsView: View {
                     guard let interval,
                           eventDate >= interval.start, eventDate < interval.end else { return nil }
                 } else {
-                    guard let interval, let ratedAt = book.personalRatingUpdatedAt,
-                          ratedAt >= interval.start, ratedAt < interval.end else { return nil }
-                    guard book.finishedReadingAt != nil else { return nil }
+                    guard let interval, let finishedAt = book.finishedReadingAt,
+                          finishedAt >= interval.start, finishedAt < interval.end else { return nil }
                 }
             }
             return RatedBook(book: book, quarterStars: rating)
@@ -174,73 +174,171 @@ struct LibraryStatsView: View {
     }
 }
 
-struct StatsAuthorCount: Identifiable, Equatable {
+private struct AuthorStatItem {
+    let label: String
     let author: String
-    let count: Int
+    let value: String
+    let bookCount: Int
+}
 
-    var id: String { author }
-
-    static func ranking(books: [Book]) -> [Self] {
+private enum AuthorStats {
+    static func mostBooks(books: [Book]) -> AuthorStatItem? {
         var counts: [String: Int] = [:]
         for book in books {
-            let author = book.author.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !author.isEmpty else { continue }
-            counts[author, default: 0] += 1
+            let a = book.author.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !a.isEmpty else { continue }
+            counts[a, default: 0] += 1
         }
-        return counts.map { Self(author: $0.key, count: $0.value) }
-            .sorted { first, second in
-                if first.count != second.count { return first.count > second.count }
-                return first.author.localizedStandardCompare(second.author) == .orderedAscending
+        guard let top = counts.max(by: { $0.value < $1.value }) else { return nil }
+        return AuthorStatItem(label: "Most books", author: top.key,
+                              value: top.value == 1 ? "1 book" : "\(top.value) books",
+                              bookCount: top.value)
+    }
+
+    static func highestRating(books: [Book], period: StatsPeriod) -> AuthorStatItem? {
+        ratingItem(books: books, period: period, highest: true)
+    }
+
+    static func lowestRating(books: [Book], period: StatsPeriod) -> AuthorStatItem? {
+        ratingItem(books: books, period: period, highest: false)
+    }
+
+    static func mostOwned(books: [Book]) -> AuthorStatItem? {
+        var counts: [String: Int] = [:]
+        for book in books {
+            let a = book.author.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !a.isEmpty else { continue }
+            counts[a, default: 0] += 1
+        }
+        guard let top = counts.max(by: { $0.value < $1.value }) else { return nil }
+        return AuthorStatItem(label: "Most owned", author: top.key,
+                              value: top.value == 1 ? "1 book" : "\(top.value) books",
+                              bookCount: top.value)
+    }
+
+    static func mostPagesRead(books: [Book]) -> AuthorStatItem? {
+        var pages: [String: Int] = [:]
+        var counts: [String: Int] = [:]
+        for book in books where book.readingStatus == .finished || book.readingStatus == .dnf {
+            let a = book.author.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !a.isEmpty, let p = book.pageCount else { continue }
+            pages[a, default: 0] += p
+            counts[a, default: 0] += 1
+        }
+        guard let top = pages.max(by: { $0.value < $1.value }) else { return nil }
+        return AuthorStatItem(label: "Most read", author: top.key,
+                              value: top.value.formatted(),
+                              bookCount: counts[top.key, default: 0])
+    }
+
+    static func mostPages(books: [Book]) -> AuthorStatItem? {
+        var pages: [String: Int] = [:]
+        var counts: [String: Int] = [:]
+        for book in books {
+            let a = book.author.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !a.isEmpty, let p = book.pageCount else { continue }
+            pages[a, default: 0] += p
+            counts[a, default: 0] += 1
+        }
+        guard let top = pages.max(by: { $0.value < $1.value }) else { return nil }
+        return AuthorStatItem(label: "Most pages", author: top.key,
+                              value: top.value.formatted(),
+                              bookCount: counts[top.key, default: 0])
+    }
+
+    private static func ratingItem(books: [Book], period: StatsPeriod, highest: Bool) -> AuthorStatItem? {
+        let isMonthly = period == .monthly
+        let minBooks = 1
+
+        struct Entry { var totalQuarters: Int; var count: Int; var ratedCount: Int }
+        var map: [String: Entry] = [:]
+        for book in books {
+            let a = book.author.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !a.isEmpty else { continue }
+            var e = map[a, default: Entry(totalQuarters: 0, count: 0, ratedCount: 0)]
+            e.count += 1
+            if let r = book.personalRatingQuarterStars {
+                e.totalQuarters += r
+                e.ratedCount += 1
             }
-            .prefix(5)
-            .map { $0 }
+            map[a] = e
+        }
+
+        let qualified = map.filter { $0.value.ratedCount >= minBooks }
+        guard !qualified.isEmpty else { return nil }
+
+        let sorted = qualified.sorted {
+            let avgA = Double($0.value.totalQuarters) / Double($0.value.ratedCount)
+            let avgB = Double($1.value.totalQuarters) / Double($1.value.ratedCount)
+            return highest ? avgA > avgB : avgA < avgB
+        }
+        guard let top = sorted.first else { return nil }
+
+        let avg = Double(top.value.totalQuarters) / Double(top.value.ratedCount) / 4.0
+        let valueStr = avg.formatted(.number.precision(.fractionLength(1)))
+        let label = isMonthly ? (highest ? "Top rated" : "Lowest rated")
+                              : (highest ? "Highest avg rating" : "Lowest avg rating")
+        return AuthorStatItem(label: label, author: top.key,
+                              value: "\(valueStr) ★",
+                              bookCount: top.value.count)
     }
 }
 
-private struct StatsAuthorsChart: View {
+private struct StatsAuthorsSection: View {
     let books: [Book]
+    let scope: StatsBookScope
+    let period: StatsPeriod
 
     var body: some View {
-        let authors = StatsAuthorCount.ranking(books: books)
-        let maximum = authors.map(\.count).max() ?? 0
-
-        if authors.isEmpty {
+        let items = computeItems()
+        let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 8), count: 2)
+        if items.isEmpty {
             Text("No author data for these books.")
                 .font(.subheadline)
                 .foregroundStyle(AppPalette.secondaryText)
         } else {
-            VStack(spacing: 14) {
-                ForEach(Array(authors.enumerated()), id: \.element.id) { index, author in
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(author.author)
-                                .lineLimit(1)
-                            Spacer(minLength: 8)
-                            Text(author.count.formatted())
-                                .monospacedDigit()
-                                .foregroundStyle(AppPalette.secondaryText)
-                        }
-                        .font(.subheadline)
-
-                        GeometryReader { geometry in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(AppPalette.secondarySurface)
-                                Capsule()
-                                    .fill(AppPalette.statsChartColor(at: index))
-                                    .frame(width: maximum > 0
-                                           ? geometry.size.width * CGFloat(author.count) / CGFloat(maximum)
-                                           : 0)
-                            }
-                        }
-                        .frame(height: 12)
-                        .accessibilityHidden(true)
+            LazyVGrid(columns: columns, spacing: 8) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(item.label)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(AppPalette.secondaryText)
+                        Text(item.value)
+                            .font(.caption.monospacedDigit().weight(.semibold))
+                        Text(item.author)
+                            .font(.caption)
+                            .foregroundStyle(AppPalette.secondaryText)
+                            .lineLimit(1)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+                    .modifier(BookCardSurface())
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(author.author)
-                    .accessibilityValue(author.count == 1 ? "1 book" : "\(author.count.formatted()) books")
+                    .accessibilityLabel("\(item.label): \(item.author)")
+                    .accessibilityValue(item.value)
                 }
             }
         }
+    }
+
+    private func computeItems() -> [AuthorStatItem] {
+        var items: [AuthorStatItem] = []
+        switch scope {
+        case .finished, .dnf:
+            if let i = AuthorStats.mostBooks(books: books) { items.append(i) }
+            if let i = AuthorStats.mostPages(books: books) { items.append(i) }
+            if let i = AuthorStats.highestRating(books: books, period: period) { items.append(i) }
+            if let i = AuthorStats.lowestRating(books: books, period: period) { items.append(i) }
+        case .all:
+            let finishedBooks = books.filter { $0.finishedReadingAt != nil }
+            if let i = AuthorStats.mostOwned(books: books) { items.append(i) }
+            if let i = AuthorStats.mostPagesRead(books: books) { items.append(i) }
+            if let i = AuthorStats.highestRating(books: finishedBooks, period: period) { items.append(i) }
+            if let i = AuthorStats.lowestRating(books: finishedBooks, period: period) { items.append(i) }
+        default:
+            break
+        }
+        return items
     }
 }
 
@@ -295,7 +393,7 @@ private enum StatsBookScope: String, CaseIterable, Identifiable {
         guard let interval else { return true }
         let eventDate: Date?
         switch self {
-        case .all: eventDate = book.addedAt
+        case .all: eventDate = book.finishedReadingAt ?? book.didNotFinishAt
         case .tbr: eventDate = book.addedAt
         case .reading: eventDate = book.startedReadingAt
         case .finished: eventDate = book.finishedReadingAt
