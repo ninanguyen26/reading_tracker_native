@@ -226,9 +226,10 @@ private enum AuthorStats {
             counts[a, default: 0] += 1
         }
         guard let top = pages.max(by: { $0.value < $1.value }) else { return nil }
+        let bookCount = counts[top.key, default: 0]
         return AuthorStatItem(label: "Most read", author: top.key,
-                              value: top.value.formatted(),
-                              bookCount: counts[top.key, default: 0])
+                              value: bookCount == 1 ? "1 book" : "\(bookCount) books",
+                              bookCount: bookCount)
     }
 
     static func mostPages(books: [Book]) -> AuthorStatItem? {
@@ -242,7 +243,7 @@ private enum AuthorStats {
         }
         guard let top = pages.max(by: { $0.value < $1.value }) else { return nil }
         return AuthorStatItem(label: "Most pages", author: top.key,
-                              value: top.value.formatted(),
+                              value: "\(top.value.formatted()) pages",
                               bookCount: counts[top.key, default: 0])
     }
 
