@@ -861,7 +861,8 @@ private struct GoogleBooksVolumeReviewScreen: View {
                 language: selected.contains(.language) ? volume.language : nil,
                 publisher: selected.contains(.publisher) ? volume.publisher : nil,
                 tags: selected.contains(.tagsAndGenres) ? tags : nil,
-                genreDecision: selected.contains(.tagsAndGenres) ? decision : nil
+                genreDecision: selected.contains(.tagsAndGenres) ? decision : nil,
+                sourceURL: "https://books.google.com/books?id=\(volume.id)"
             )
             onSave(saved)
         }

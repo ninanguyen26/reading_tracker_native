@@ -97,6 +97,8 @@ struct Book: Codable, Identifiable, Hashable, Sendable, FetchableRecord, Persist
         hardcoverMoods == nil || hardcoverContentWarnings == nil || hardcoverRatingsCount == nil
     }
     var hardcoverFields: [String: String] = [:]
+    /// Each Google Books-filled field's volume link, same provenance pattern as above.
+    var googleBooksFields: [String: String] = [:]
     var genres: [BookGenre] = []
     /// "manual", "subjects", "hardcover", or "onDevice". An empty manual selection is deliberately unclassified.
     var genreSource: String? = nil

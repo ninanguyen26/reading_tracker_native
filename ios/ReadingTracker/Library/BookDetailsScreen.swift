@@ -73,7 +73,56 @@ struct BookDetailsScreen: View {
            Self.validHardcoverURL(url) { sources["pages"] = url }
         if let publicationYear = book.publicationYear, let url = publicationYear.sourceURL,
            Self.validHardcoverURL(url) { sources[publicationYear.label] = url }
+        for (field, url) in book.googleBooksFields where
+            (field != "description" || description != nil) && url.hasPrefix("https://books.google.com") {
+            sources[field] = url
+        }
+        if book.pageCountSource == .googleBooks, sources["pages"] == nil {
+            sources["pages"] = "https://books.google.com"
+        }
         return sources
+    }
+
+    /// One row per source, however many record URLs its fields point at
+    /// (Hardcover book vs edition, Open Library work vs edition).
+    private var sourceGroups: [(name: String, url: URL, fields: String)] {
+        var fieldsBySource: [String: [String]] = [:]
+        var linkBySource: [String: String] = [:]
+        for (field, value) in metadataSources {
+            let name: String
+            let link: String
+            if value.hasPrefix("https://hardcover.app/") {
+                name = "Hardcover"
+                link = value.replacingOccurrences(of: #"/editions/[0-9]+$"#, with: "",
+                                                   options: .regularExpression)
+            } else if value.hasPrefix("https://books.google.com") {
+                name = "Google Books"
+                link = value
+            } else {
+                name = "Open Library"
+                link = "https://openlibrary.org\(value)"
+            }
+            fieldsBySource[name, default: []].append(field)
+            // Prefer the most specific record: an edition over a work, a volume over the homepage.
+            if let existing = linkBySource[name] {
+                if existing.contains("/works/") && link.contains("/books/") { linkBySource[name] = link }
+                if existing == "https://books.google.com" && link != existing { linkBySource[name] = link }
+            } else {
+                linkBySource[name] = link
+            }
+        }
+        return ["Open Library", "Hardcover", "Google Books"].compactMap { name in
+            guard let fields = fieldsBySource[name], let link = linkBySource[name],
+                  let url = URL(string: link) else { return nil }
+            let labels = Set(fields.map { field in
+                switch field {
+                case "contentWarnings": "Content Warnings"
+                case "pages": "Pages"
+                default: OpenLibraryField(rawValue: field)?.label ?? field.capitalized
+                }
+            }).sorted()
+            return (name: name, url: url, fields: labels.joined(separator: ", "))
+        }
     }
     private static func validHardcoverURL(_ value: String) -> Bool {
         value.range(of: #"^https://hardcover\.app/books/[0-9]+(?:/editions/[0-9]+)?$"#,
@@ -591,27 +640,28 @@ struct BookDetailsScreen: View {
     }
 
     private var metadataCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            heading("Metadata")
-            metadataRow("Format", value: book.format.label)
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 16, alignment: .topLeading),
+                            GridItem(.flexible(), spacing: 16, alignment: .topLeading)],
+                  alignment: .leading, spacing: 16) {
+            metadataCell("Format", value: book.format.label)
             if let publisher = book.publisher, !publisher.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                metadataRow("Publisher", value: publisher)
+                metadataCell("Publisher", value: publisher)
             }
             if let publicationYear = book.publicationYear {
-                metadataRow(publicationYear.label, value: String(publicationYear.year))
+                metadataCell(publicationYear.label, value: String(publicationYear.year))
             }
-            metadataRow("Pages", value: pageCountLabel)
+            metadataCell("Pages", value: pageCountLabel)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("details-pages")
             if !languages.isEmpty {
-                metadataRow(languages.count == 1 ? "Language" : "Languages",
-                            value: languages.map { Locale.current.localizedString(forIdentifier: $0) ?? $0 }.joined(separator: ", "))
+                metadataCell(languages.count == 1 ? "Language" : "Languages",
+                             value: languages.map { Locale.current.localizedString(forIdentifier: $0) ?? $0 }.joined(separator: ", "))
             }
             if let isbn = book.isbn {
-                metadataRow("ISBN", value: isbn)
+                metadataCell("ISBN", value: isbn)
             }
             if let rating = book.hardcoverRating, let count = book.hardcoverRatingsCount, count > 0 {
-                hardcoverRatingRow(rating, count: count)
+                hardcoverRatingCell(rating, count: count)
                     .accessibilityIdentifier("hardcover-rating")
             }
         }
@@ -683,20 +733,16 @@ struct BookDetailsScreen: View {
             .accessibilityIdentifier("metadata-sources-disclosure")
 
             if showingSources {
-                let keys = Array(Set(metadataSources.values)).sorted()
-                ForEach(Array(keys.enumerated()), id: \.element) { pair in
+                ForEach(sourceGroups, id: \.name) { group in
                     Divider().padding(.leading, 16)
-                    Link(destination: URL(string: pair.element.hasPrefix("https://hardcover.app/") ? pair.element : "https://openlibrary.org\(pair.element)")!) {
+                    Link(destination: group.url) {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(pair.element.hasPrefix("https://hardcover.app/") ? "Hardcover" : "Open Library")
+                                Text(group.name)
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(AppPalette.text)
                                     .multilineTextAlignment(.leading)
-                                Text(metadataSources.filter { $0.value == pair.element }.keys.sorted().map {
-                                    $0 == "contentWarnings" ? "Content Warnings" :
-                                        OpenLibraryField(rawValue: $0)?.label ?? $0.capitalized
-                                }.joined(separator: ", "))
+                                Text(group.fields)
                                 .font(.caption)
                                 .foregroundStyle(AppPalette.secondaryText)
                                 .multilineTextAlignment(.leading)
@@ -1149,6 +1195,27 @@ struct PersonalRatingStars: View {
 
 func personalRatingNumber(_ quarterStars: Int) -> String {
     (Double(quarterStars) / 4).formatted(.number.precision(.fractionLength(0...2)))
+}
+
+/// Label stacked over value, for the two-column metadata grid.
+func metadataCell(_ title: String, value: String) -> some View {
+    metadataCell(title, value: Text(value))
+}
+
+private func metadataCell(_ title: String, value: Text) -> some View {
+    VStack(alignment: .leading, spacing: 2) {
+        Text(title).font(.caption).foregroundStyle(AppPalette.secondaryText)
+        value.font(.subheadline).textSelection(.enabled)
+    }
+    .frame(maxWidth: .infinity, alignment: .topLeading)
+}
+
+func hardcoverRatingCell(_ rating: Double, count: Int) -> some View {
+    let average = rating.formatted(.number.precision(.fractionLength(1)))
+    let countLabel = "\(count.formatted()) \(count == 1 ? "rating" : "ratings")"
+    return metadataCell("Hardcover Rating", value: Text("\(average) \(Image(systemName: "star.fill"))/5 · \(countLabel)"))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Hardcover rating, \(average) out of 5, \(countLabel)")
 }
 
 func metadataRow(_ title: String, value: String) -> some View {

@@ -65,6 +65,7 @@ struct HardcoverMetadata: Sendable {
         guard let text = BookDetailsText.longerDescription(description, than: book.description) else { return }
         book.description = text
         book.openLibraryFields.removeValue(forKey: "description")
+        book.googleBooksFields.removeValue(forKey: "description")
         book.hardcoverFields["description"] = sourceURL
     }
 

@@ -176,6 +176,7 @@ struct OpenLibraryMetadata {
               let text = BookDetailsText.longerDescription(longerWorkDescription ?? description, than: book.description) else { return }
         book.description = text
         book.hardcoverFields.removeValue(forKey: "description")
+        book.googleBooksFields.removeValue(forKey: "description")
         book.openLibraryFields[OpenLibraryField.description.rawValue] = longerWorkDescription == nil
             ? (sources[.description] ?? workKey) : workKey
     }

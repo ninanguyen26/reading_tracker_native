@@ -289,6 +289,9 @@ final class AppDatabase: Sendable {
         migrator.registerMigration("v28-publisher") { db in
             try db.alter(table: "book") { $0.add(column: "publisher", .text) }
         }
+        migrator.registerMigration("v29-google-books-fields") { db in
+            try db.alter(table: "book") { $0.add(column: "googleBooksFields", .text).notNull().defaults(to: "{}") }
+        }
         return migrator
     }
 
@@ -895,26 +898,32 @@ final class AppDatabase: Sendable {
     func enrichGoogleBooks(id: String, metadata: GoogleBooksMetadata, tags: [String]) async throws {
         try await writer.write { db in
             guard var book = try Book.fetchOne(db, key: id) else { return }
+            let source = "https://books.google.com"
             if let desc = metadata.description,
                BookDetailsText.description(book.description) == nil,
                let longer = BookDetailsText.longerDescription(desc, than: book.description) {
                 book.description = longer
+                book.googleBooksFields["description"] = source
             }
             if book.format == .epub, let count = metadata.pageCount,
                book.pageCountSource == nil || book.pageCountSource == .estimated {
                 book.pageCount = count
                 book.pageCountSource = .googleBooks
                 book.pageCountEditionKey = nil
+                book.googleBooksFields["pages"] = source
             }
             if book.languages.isEmpty, let lang = metadata.language,
                BookDetailsText.languageCode(lang) != nil {
                 book.languages = [lang]
+                book.googleBooksFields["languages"] = source
             }
             if (book.publisher ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                let publisher = metadata.publisher {
                 book.publisher = publisher
+                book.googleBooksFields["publisher"] = source
             }
             book.tags = tags
+            if !tags.isEmpty { book.googleBooksFields["tags"] = source }
             try book.update(db)
         }
     }
@@ -934,24 +943,37 @@ final class AppDatabase: Sendable {
         language: String?,
         publisher: String? = nil,
         tags: [String]?,
-        genreDecision: GenreDecision?
+        genreDecision: GenreDecision?,
+        sourceURL: String = "https://books.google.com"
     ) async throws -> Book {
         try await writer.write { db in
             guard var book = try Book.fetchOne(db, key: id) else { throw OpenLibraryError.missingBook }
-            if let desc = description { book.description = desc }
+            if let desc = description {
+                book.description = desc
+                book.googleBooksFields["description"] = sourceURL
+            }
             if let count = pageCount, count > 0 {
                 book.pageCount = count
                 book.pageCountSource = .googleBooks
                 book.pageCountEditionKey = nil
+                book.googleBooksFields["pages"] = sourceURL
             }
             if let lang = language, BookDetailsText.languageCode(lang) != nil {
                 book.languages = [lang]
+                book.googleBooksFields["languages"] = sourceURL
             }
-            if let publisher { book.publisher = publisher }
-            if let tags { book.tags = tags }
+            if let publisher {
+                book.publisher = publisher
+                book.googleBooksFields["publisher"] = sourceURL
+            }
+            if let tags {
+                book.tags = tags
+                if !tags.isEmpty { book.googleBooksFields["tags"] = sourceURL }
+            }
             if let decision = genreDecision, book.genreSource != "manual" {
                 book.genres = decision.genres
                 book.genreSource = decision.source
+                if !decision.genres.isEmpty { book.googleBooksFields["genres"] = sourceURL }
             }
             try book.update(db)
             return book
