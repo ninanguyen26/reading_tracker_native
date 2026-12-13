@@ -122,7 +122,7 @@ struct BookDetailsScreen: View {
         .disabled(deletingBook)
         .sheet(isPresented: $showingLookup) { OpenLibraryLookupScreen(book: book) { book = $0 } }
         .sheet(isPresented: $showingGenres) { BookGenreEditor(book: book) { book = $0 } }
-        .sheet(isPresented: $showingTags) { TagsEditor(book: book, libraryTags: allLibraryTags) { book = $0 } }
+        .sheet(isPresented: $showingTags) { TagsEditor(book: book, libraryTags: allLibraryTags) { book = $0 }.presentationDetents([.medium, .large]) }
         .sheet(isPresented: $showingShelves) { ManageBookShelvesSheet(bookID: book.id) }
         .personalReview(finishedBook: $finishedBook, bookToReview: $bookToReview)
         .alert("Couldn’t open this spot", isPresented: $savedLocationUnavailable) {

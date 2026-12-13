@@ -22,12 +22,10 @@ struct TagsEditor: View {
         newTag.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    // Tags from other books not already on this book
     private var suggestedTags: [String] {
         libraryTags.filter { !tags.contains($0) }
     }
 
-    // Filtered suggestions matching current input
     private var filteredSuggestions: [String] {
         guard !normalizedNewTag.isEmpty else { return [] }
         return suggestedTags.filter { $0.localizedCaseInsensitiveContains(normalizedNewTag) }
@@ -35,43 +33,58 @@ struct TagsEditor: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    ForEach(tags, id: \.self) { tag in
-                        Text(tag)
-                    }
-                    .onDelete { tags.remove(atOffsets: $0) }
-                } footer: {
-                    Text("Tags are seeded from Google Books categories that don't match a known genre.")
-                }
-                Section("Add Tag") {
-                    HStack {
-                        TextField("New tag", text: $newTag)
-                            .submitLabel(.done)
-                            .onSubmit(addTag)
-                        Button("Add", action: addTag)
-                            .disabled(normalizedNewTag.isEmpty || tags.contains(normalizedNewTag))
-                    }
-                    ForEach(filteredSuggestions, id: \.self) { tag in
-                        Button {
-                            addExistingTag(tag)
-                            newTag = ""
-                        } label: {
-                            Text(tag)
-                                .foregroundStyle(.primary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    // Current tags
+                    VStack(alignment: .leading, spacing: 10) {
+                        TagSectionLabel("Current Tags")
+                        if tags.isEmpty {
+                            Text("No tags yet")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            RemovableTagChips(tags: tags) { tag in
+                                withAnimation(.spring(duration: 0.2)) {
+                                    tags.removeAll { $0 == tag }
+                                }
+                            }
                         }
                     }
-                }
-                if !suggestedTags.isEmpty {
-                    Section("From Your Library") {
-                        TagSuggestionChips(tags: suggestedTags, onSelect: addExistingTag)
-                            .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
+
+                    // Add tag field + type-ahead suggestions
+                    VStack(alignment: .leading, spacing: 10) {
+                        TagSectionLabel("Add Tag")
+                        HStack(spacing: 8) {
+                            TextField("Search or add new tag", text: $newTag)
+                                .submitLabel(.done)
+                                .onSubmit(addTag)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 10)
+                                .background(AppPalette.surface, in: RoundedRectangle(cornerRadius: 10))
+                            if !normalizedNewTag.isEmpty && !tags.contains(normalizedNewTag) {
+                                Button("Add", action: addTag)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(AppPalette.onAccent)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 10)
+                                    .background(AppPalette.accent, in: RoundedRectangle(cornerRadius: 10))
+                            }
+                        }
+                        .animation(.easeInOut(duration: 0.15), value: normalizedNewTag.isEmpty)
+
+                        if !filteredSuggestions.isEmpty {
+                            TagSuggestionChips(tags: filteredSuggestions) { tag in
+                                addExistingTag(tag)
+                                newTag = ""
+                            }
+                        }
                     }
+
+                    if saving { ProgressView("Saving…").frame(maxWidth: .infinity) }
+                    if let error { Text(error).foregroundStyle(AppPalette.error) }
                 }
-                if saving { ProgressView("Saving…") }
-                if let error { Text(error).foregroundStyle(AppPalette.error) }
+                .padding(16)
             }
-            .scrollContentBackground(.hidden)
             .background(AppPalette.background)
             .navigationTitle("Edit Tags")
             .navigationBarTitleDisplayMode(.inline)
@@ -89,13 +102,13 @@ struct TagsEditor: View {
     private func addTag() {
         let tag = normalizedNewTag
         guard !tag.isEmpty, !tags.contains(tag) else { return }
-        tags.append(tag)
+        withAnimation(.spring(duration: 0.2)) { tags.append(tag) }
         newTag = ""
     }
 
     private func addExistingTag(_ tag: String) {
         guard !tags.contains(tag) else { return }
-        tags.append(tag)
+        withAnimation(.spring(duration: 0.2)) { tags.append(tag) }
     }
 
     private func save() {
@@ -112,43 +125,132 @@ struct TagsEditor: View {
     }
 }
 
-private struct TagSuggestionChips: View {
-    let tags: [String]
-    let onSelect: (String) -> Void
+// MARK: - Section Label
+
+private struct TagSectionLabel: View {
+    let title: String
+    init(_ title: String) { self.title = title }
 
     var body: some View {
-        // Manual flow layout using a wrapping HStack approach
+        Text(title)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .textCase(.uppercase)
+            .tracking(0.3)
+    }
+}
+
+// MARK: - Removable Chips (current tags)
+
+private struct RemovableTagChips: View {
+    let tags: [String]
+    let onRemove: (String) -> Void
+
+    private let hSpacing: CGFloat = 8
+    private let vSpacing: CGFloat = 8
+    private let chipHeight: CGFloat = 34
+
+    var body: some View {
         GeometryReader { geo in
-            self.flow(in: geo.size.width)
+            flow(in: geo.size.width)
         }
         .frame(minHeight: chipHeight)
     }
-
-    private let chipHeight: CGFloat = 32
-    private let hSpacing: CGFloat = 8
-    private let vSpacing: CGFloat = 8
 
     private func flow(in width: CGFloat) -> some View {
         var rows: [[String]] = [[]]
         var currentRowWidth: CGFloat = 0
 
         for tag in tags {
-            let chipWidth = tagWidth(tag) + hSpacing
-            if currentRowWidth + chipWidth > width, !rows[rows.count - 1].isEmpty {
+            let w = chipWidth(tag) + hSpacing
+            if currentRowWidth + w > width, !rows[rows.count - 1].isEmpty {
                 rows.append([])
                 currentRowWidth = 0
             }
             rows[rows.count - 1].append(tag)
-            currentRowWidth += chipWidth
+            currentRowWidth += w
         }
 
+        let rowCount = rows.count
         return VStack(alignment: .leading, spacing: vSpacing) {
-            ForEach(rows.indices, id: \.self) { rowIndex in
+            ForEach(rows.indices, id: \.self) { i in
                 HStack(spacing: hSpacing) {
-                    ForEach(rows[rowIndex], id: \.self) { tag in
-                        Button {
-                            onSelect(tag)
-                        } label: {
+                    ForEach(rows[i], id: \.self) { tag in
+                        RemovableChip(tag: tag) { onRemove(tag) }
+                    }
+                }
+            }
+        }
+        .frame(minHeight: CGFloat(rowCount) * (chipHeight + vSpacing) - vSpacing)
+    }
+
+    private func chipWidth(_ tag: String) -> CGFloat {
+        let font = UIFont.preferredFont(forTextStyle: .subheadline)
+        let textWidth = (tag as NSString).size(withAttributes: [.font: font]).width
+        // leading pad (12) + text + gap (5) + xmark (~12) + trailing pad (8)
+        return textWidth + 37
+    }
+}
+
+private struct RemovableChip: View {
+    let tag: String
+    let onRemove: () -> Void
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Text(tag)
+                .font(.subheadline.weight(.medium))
+            Button(action: onRemove) {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(AppPalette.accent.opacity(0.7))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 9)
+        .padding(.vertical, 7)
+        .background(AppPalette.accent.opacity(0.15), in: Capsule())
+    }
+}
+
+// MARK: - Suggestion Chips (type-ahead results)
+
+private struct TagSuggestionChips: View {
+    let tags: [String]
+    let onSelect: (String) -> Void
+
+    private let hSpacing: CGFloat = 8
+    private let vSpacing: CGFloat = 8
+    private let chipHeight: CGFloat = 32
+
+    var body: some View {
+        GeometryReader { geo in
+            flow(in: geo.size.width)
+        }
+        .frame(minHeight: chipHeight)
+    }
+
+    private func flow(in width: CGFloat) -> some View {
+        var rows: [[String]] = [[]]
+        var currentRowWidth: CGFloat = 0
+
+        for tag in tags {
+            let w = chipWidth(tag) + hSpacing
+            if currentRowWidth + w > width, !rows[rows.count - 1].isEmpty {
+                rows.append([])
+                currentRowWidth = 0
+            }
+            rows[rows.count - 1].append(tag)
+            currentRowWidth += w
+        }
+
+        let rowCount = rows.count
+        return VStack(alignment: .leading, spacing: vSpacing) {
+            ForEach(rows.indices, id: \.self) { i in
+                HStack(spacing: hSpacing) {
+                    ForEach(rows[i], id: \.self) { tag in
+                        Button { onSelect(tag) } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: "plus")
                                     .font(.caption2.weight(.semibold))
@@ -165,11 +267,12 @@ private struct TagSuggestionChips: View {
                 }
             }
         }
+        .frame(minHeight: CGFloat(rowCount) * (chipHeight + vSpacing) - vSpacing)
     }
 
-    private func tagWidth(_ tag: String) -> CGFloat {
+    private func chipWidth(_ tag: String) -> CGFloat {
         let font = UIFont.preferredFont(forTextStyle: .subheadline)
         let textWidth = (tag as NSString).size(withAttributes: [.font: font]).width
-        return textWidth + 20 + 16 + 4 // icon + padding + gap
+        return textWidth + 20 + 16 + 4
     }
 }

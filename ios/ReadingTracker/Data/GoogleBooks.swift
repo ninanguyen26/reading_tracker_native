@@ -32,6 +32,7 @@ struct GoogleBooksVolume: Identifiable, Sendable {
     let description: String?
     let pageCount: Int?
     let categories: [String]
+    let mainCategory: String?
     let language: String?
 }
 
@@ -120,6 +121,7 @@ actor GoogleBooksClient: GoogleBooksEnriching {
                 description: BookDetailsText.description(info["description"] as? String),
                 pageCount: pageCount.flatMap { $0 > 0 ? $0 : nil },
                 categories: info["categories"] as? [String] ?? [],
+                mainCategory: info["mainCategory"] as? String,
                 language: info["language"] as? String
             )
         }
