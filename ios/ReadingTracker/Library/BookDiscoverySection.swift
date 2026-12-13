@@ -100,6 +100,15 @@ struct BookDiscoverySection: View {
         .task(id: discoveryKey) {
             let key = discoveryKey
             guard loadedDiscoveryKey != key else { return }
+            // Show last time's sections instantly; the fetch below only hits
+            // the network when the cached copy is stale.
+            if let catalogBook {
+                if let cached = await BookDiscoveryClient.cachedDiscovery(bookID: catalogBook.id, language: language) {
+                    discovery = cached
+                }
+            } else if let book, let cached = await BookDiscoveryClient.cachedDiscovery(for: book) {
+                discovery = cached
+            }
             do {
                 let result: BookDiscovery?
                 if let catalogBook {

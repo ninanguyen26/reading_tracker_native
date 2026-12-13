@@ -66,13 +66,13 @@ struct WishlistImportSuggestion: Identifiable {
     }
 }
 
-struct DiscoverySeriesEntry: Decodable, Identifiable, Sendable {
+struct DiscoverySeriesEntry: Codable, Identifiable, Sendable {
     let book: DiscoveryBook
     let position: Double?
     var id: Int { book.id }
 }
 
-struct DiscoverySeries: Decodable, Identifiable, Sendable {
+struct DiscoverySeries: Codable, Identifiable, Sendable {
     let id: Int
     let name: String
     let currentPosition: Double?
@@ -80,19 +80,19 @@ struct DiscoverySeries: Decodable, Identifiable, Sendable {
     let nextOffset: Int?
 }
 
-struct DiscoverySeriesPage: Decodable, Sendable {
+struct DiscoverySeriesPage: Codable, Sendable {
     let entries: [DiscoverySeriesEntry]
     let nextOffset: Int?
 }
 
-struct BookDiscovery: Decodable, Sendable {
+struct BookDiscovery: Codable, Sendable {
     let bookID: Int
     let series: [DiscoverySeries]
     let authorBooks: [DiscoveryBook]
     let similarBooks: [DiscoveryBook]?
 }
 
-struct DiscoveryPreviewMetadata: Decodable, Sendable {
+struct DiscoveryPreviewMetadata: Codable, Sendable {
     let description: String?
     let genres: [String]
     let moods: [String]
@@ -113,6 +113,57 @@ struct CatalogTasteProfile: Decodable, Sendable {
     let hasSimilarBooks: Bool
 }
 
+/// Persistent cache for discovery responses (series, more-by-author, similar,
+/// previews). These lists change slowly and are identical on every open of the
+/// same book, so they are served from disk instantly and refreshed in the
+/// background once stale. Stored in Caches, so the system may purge it under
+/// storage pressure; a purge just means the next open refetches.
+actor DiscoveryCache {
+    static let shared = DiscoveryCache()
+
+    struct Entry: Codable {
+        var storedAt: Date
+        /// JSON-encoded value; nil records a known miss (negative cache).
+        var payload: Data?
+    }
+
+    private var entries: [String: Entry]?
+    private let maxEntries = 300
+
+    private var fileURL: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("discovery-cache.json")
+    }
+
+    private func load() -> [String: Entry] {
+        if let entries { return entries }
+        var loaded: [String: Entry] = [:]
+        if let fileURL, let data = try? Data(contentsOf: fileURL),
+           let decoded = try? JSONDecoder().decode([String: Entry].self, from: data) {
+            loaded = decoded
+        }
+        entries = loaded
+        return loaded
+    }
+
+    func entry(for key: String) -> Entry? { load()[key] }
+
+    func store(_ payload: Data?, for key: String) {
+        var all = load()
+        all[key] = Entry(storedAt: Date(), payload: payload)
+        if all.count > maxEntries {
+            for old in all.sorted(by: { $0.value.storedAt < $1.value.storedAt })
+                .prefix(all.count - maxEntries) {
+                all.removeValue(forKey: old.key)
+            }
+        }
+        entries = all
+        if let fileURL, let data = try? JSONEncoder().encode(all) {
+            try? data.write(to: fileURL, options: .atomic)
+        }
+    }
+}
+
 enum BookDiscoveryClient {
     private struct MoodRequest: Encodable { let mood: BookMood; let offset: Int; let seeds: [RecommendationSeed]? }
     private struct PicksRequest: Encodable { let moods: [BookMood]; let genres: [String]; let offset: Int; let seeds: [RecommendationSeed]? }
@@ -127,10 +178,65 @@ enum BookDiscoveryClient {
         book.languages.lazy.compactMap(BookDetailsText.languageCode).first
     }
 
+    // Discovery lists (series, more-by-author, similar) change slowly, so a
+    // week-old copy is fine to show while a refresh runs. Known misses are
+    // remembered briefly so unmatched books don't refetch on every open.
+    private static let discoveryTTL: TimeInterval = 7 * 24 * 60 * 60
+    private static let missTTL: TimeInterval = 60 * 60
+    private static let previewTTL: TimeInterval = 24 * 60 * 60
+
+    private static func discoveryKey(bookID: Int, language: String?) -> String {
+        "discovery:\(bookID):\(language ?? "")"
+    }
+
+    private static func discoveryKey(for book: Book, language: String?) -> String {
+        if let bookID = book.hardcoverBookID, bookID > 0 {
+            return discoveryKey(bookID: bookID, language: language)
+        }
+        if let isbn = OpenLibraryISBN.normalize(book.isbn) {
+            return "discovery:isbn:\(isbn):\(language ?? "")"
+        }
+        return "discovery:title:\(book.title.lowercased())|\(book.author.lowercased()):\(language ?? "")"
+    }
+
+    /// Cached discovery for instant display, however old; nil if never fetched
+    /// or known to have no match.
+    static func cachedDiscovery(for book: Book) async -> BookDiscovery? {
+        await cachedDiscovery(key: discoveryKey(for: book, language: language(for: book)))
+    }
+
+    static func cachedDiscovery(bookID: Int, language: String?) async -> BookDiscovery? {
+        await cachedDiscovery(key: discoveryKey(bookID: bookID, language: language))
+    }
+
+    private static func cachedDiscovery(key: String) async -> BookDiscovery? {
+        guard let payload = await DiscoveryCache.shared.entry(for: key)?.payload else { return nil }
+        return try? JSONDecoder().decode(BookDiscovery.self, from: payload)
+    }
+
+    private static func isFresh(_ entry: DiscoveryCache.Entry, ttl: TimeInterval) -> Bool {
+        Date().timeIntervalSince(entry.storedAt) < (entry.payload == nil ? missTTL : ttl)
+    }
+
     static func discover(for book: Book) async throws -> BookDiscovery? {
         let language = language(for: book)
+        let key = discoveryKey(for: book, language: language)
+        if let entry = await DiscoveryCache.shared.entry(for: key), isFresh(entry, ttl: discoveryTTL) {
+            return await cachedDiscovery(key: key)
+        }
+        do {
+            let result = try await fetchDiscovery(for: book, language: language)
+            await storeDiscovery(result, key: key, language: language)
+            return result
+        } catch {
+            if let stale = await cachedDiscovery(key: key) { return stale }
+            throw error
+        }
+    }
+
+    private static func fetchDiscovery(for book: Book, language: String?) async throws -> BookDiscovery? {
         if let bookID = book.hardcoverBookID, bookID > 0 {
-            if let discovery = try await discover(bookID: bookID, language: language) { return discovery }
+            if let discovery = try await fetchDiscovery(bookID: bookID, language: language) { return discovery }
         }
         let isbn = OpenLibraryISBN.normalize(book.isbn)
         guard isbn != nil || (!book.title.isEmpty && !book.author.isEmpty) else { return nil }
@@ -144,6 +250,21 @@ enum BookDiscoveryClient {
     }
 
     static func discover(bookID: Int, language: String?) async throws -> BookDiscovery? {
+        let key = discoveryKey(bookID: bookID, language: language)
+        if let entry = await DiscoveryCache.shared.entry(for: key), isFresh(entry, ttl: discoveryTTL) {
+            return await cachedDiscovery(key: key)
+        }
+        do {
+            let result = try await fetchDiscovery(bookID: bookID, language: language)
+            await storeDiscovery(result, key: key, language: language)
+            return result
+        } catch {
+            if let stale = await cachedDiscovery(key: key) { return stale }
+            throw error
+        }
+    }
+
+    private static func fetchDiscovery(bookID: Int, language: String?) async throws -> BookDiscovery? {
         let result: Response = try await request(
             "discovery", body: BookID(bookID: bookID, language: language),
             legacyBody: language == nil ? nil : BookID(bookID: bookID)
@@ -151,16 +272,57 @@ enum BookDiscoveryClient {
         return result.discovery
     }
 
+    private static func storeDiscovery(_ result: BookDiscovery?, key: String, language: String?) async {
+        let payload = result.flatMap { try? JSONEncoder().encode($0) }
+        await DiscoveryCache.shared.store(payload, for: key)
+        // Also file it under the resolved Hardcover ID so the catalog path
+        // (tapping a related book) hits the same entry.
+        if let result {
+            let idKey = discoveryKey(bookID: result.bookID, language: language)
+            if idKey != key { await DiscoveryCache.shared.store(payload, for: idKey) }
+        }
+    }
+
     static func seriesPage(id: Int, offset: Int, currentBookID: Int?, language: String?) async throws -> DiscoverySeriesPage {
-        try await request(
-            "series", body: Page(seriesID: id, offset: offset, bookID: currentBookID, language: language),
-            legacyBody: Page(seriesID: id, offset: offset)
-        )
+        let key = "series:\(id):\(offset):\(currentBookID ?? 0):\(language ?? "")"
+        if let entry = await DiscoveryCache.shared.entry(for: key), isFresh(entry, ttl: discoveryTTL),
+           let payload = entry.payload,
+           let page = try? JSONDecoder().decode(DiscoverySeriesPage.self, from: payload) {
+            return page
+        }
+        do {
+            let page: DiscoverySeriesPage = try await request(
+                "series", body: Page(seriesID: id, offset: offset, bookID: currentBookID, language: language),
+                legacyBody: Page(seriesID: id, offset: offset)
+            )
+            await DiscoveryCache.shared.store(try? JSONEncoder().encode(page), for: key)
+            return page
+        } catch {
+            if let payload = await DiscoveryCache.shared.entry(for: key)?.payload,
+               let page = try? JSONDecoder().decode(DiscoverySeriesPage.self, from: payload) {
+                return page
+            }
+            throw error
+        }
     }
 
     static func preview(for bookID: Int) async throws -> DiscoveryPreviewMetadata? {
-        let response: PreviewResponse = try await request("preview", body: BookID(bookID: bookID), legacyBody: nil)
-        return response.preview
+        let key = "preview:\(bookID)"
+        if let entry = await DiscoveryCache.shared.entry(for: key), isFresh(entry, ttl: previewTTL) {
+            guard let payload = entry.payload else { return nil }
+            return try? JSONDecoder().decode(DiscoveryPreviewMetadata.self, from: payload)
+        }
+        do {
+            let response: PreviewResponse = try await request("preview", body: BookID(bookID: bookID), legacyBody: nil)
+            let payload = response.preview.flatMap { try? JSONEncoder().encode($0) }
+            await DiscoveryCache.shared.store(payload, for: key)
+            return response.preview
+        } catch {
+            if let payload = await DiscoveryCache.shared.entry(for: key)?.payload {
+                return try? JSONDecoder().decode(DiscoveryPreviewMetadata.self, from: payload)
+            }
+            throw error
+        }
     }
 
     static func books(for mood: BookMood, offset: Int, seeds: [RecommendationSeed]) async throws -> CatalogRecommendationPage {

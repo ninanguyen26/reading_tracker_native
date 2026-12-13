@@ -6,6 +6,10 @@ struct ReadingTrackerApp: App {
     @StateObject private var library: LibraryModel
 
     init() {
+        // Roomy cover cache so discovery/detail covers survive between opens
+        // instead of re-downloading (default disk cache is only ~10 MB).
+        URLCache.shared = URLCache(memoryCapacity: 50 * 1024 * 1024,
+                                   diskCapacity: 200 * 1024 * 1024)
         let environment = AppEnvironment.live()
         _environment = StateObject(wrappedValue: environment)
         _library = StateObject(wrappedValue: LibraryModel(environment: environment))
