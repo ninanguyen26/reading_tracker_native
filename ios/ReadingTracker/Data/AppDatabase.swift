@@ -912,6 +912,14 @@ final class AppDatabase: Sendable {
         }
     }
 
+    func enrichISBNLabSubjects(id: String, subjects: [String]) async throws {
+        try await writer.write { db in
+            guard var book = try Book.fetchOne(db, key: id), book.subjects.isEmpty else { return }
+            book.subjects = subjects
+            try book.update(db)
+        }
+    }
+
     func applyGoogleBooksManual(
         id: String,
         description: String?,

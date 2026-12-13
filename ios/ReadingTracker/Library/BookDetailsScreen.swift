@@ -1221,12 +1221,17 @@ enum BookDetailsText {
         values.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
     }
 
+    private static let validMoods: Set<String> = [
+        "adventurous", "challenging", "dark", "emotional", "funny", "hopeful", "informative",
+        "inspiring", "lighthearted", "mysterious", "reflective", "relaxing", "sad", "tense"
+    ]
+
     static func hardcoverMoods(_ values: [String]) -> [String] {
         let moods = nonempty(values).map {
             $0.replacingOccurrences(of: #"^(?=\[|.*\]$)\[?"([^"]+)"\]?$"#, with: "$1", options: .regularExpression)
         }
         var seen = Set<String>()
-        return nonempty(moods).filter { seen.insert($0.lowercased()).inserted }
+        return nonempty(moods).filter { validMoods.contains($0.lowercased()) && seen.insert($0.lowercased()).inserted }
     }
 
     static func series(_ name: String, position: Double?) -> String {

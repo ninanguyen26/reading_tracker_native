@@ -61,7 +61,7 @@ function metadata(record, edition = null, matchedISBN = null) {
     series: (record.book_series ?? []).slice(0,20).filter(s => typeof s.series?.name === 'string')
       .map(s => ({name: s.series.name.slice(0,300), position: Number.isFinite(s.position) ? s.position : null})),
     genres: tagNames(record.cached_tags?.Genre),
-    moods: moodNames(record.cached_tags?.Mood),
+    moods: moodNames(record.cached_tags?.Mood).filter(m => bookMoods.has(m.toLowerCase())),
     contentWarnings: tagNames(warningTags(record.cached_tags)),
     rating: ratingsCount > 0 && Number.isFinite(rating) && rating >= 0 && rating <= 5 ? rating : null,
     ratingsCount,
@@ -160,7 +160,7 @@ function recommendationCard(record, affinity = null) {
   if (!book) return null;
   const language = record.default_cover_edition?.language;
   return {book:{...book,description:null,language:seriesLanguage(language?.code2) || seriesLanguage(language?.code3) || null},
-    genres:tagNames(record.cached_tags?.Genre),moods:moodNames(record.cached_tags?.Mood),
+    genres:tagNames(record.cached_tags?.Genre),moods:moodNames(record.cached_tags?.Mood).filter(m => bookMoods.has(m.toLowerCase())),
     ...(Number.isFinite(affinity) ? {affinity} : {})};
 }
 

@@ -36,6 +36,7 @@ final class BookImporter {
     private let openLibrary: (any OpenLibraryEnriching)?
     private let hardcover: (any HardcoverEnriching)?
     private let googleBooks: (any GoogleBooksEnriching)?
+    private let isbnLab: (any ISBNLabEnriching)?
     private let classifier: BookGenreClassifier?
     private var enrichments: [String: Task<Void, Never>] = [:]
     private var pageTasks: [String: Task<Void, Never>] = [:]
@@ -48,7 +49,8 @@ final class BookImporter {
          openLibrary: (any OpenLibraryEnriching)? = OpenLibraryClient.shared,
          classifier: BookGenreClassifier? = .shared,
          hardcover: (any HardcoverEnriching)? = HardcoverClient.shared,
-         googleBooks: (any GoogleBooksEnriching)? = GoogleBooksClient.shared) {
+         googleBooks: (any GoogleBooksEnriching)? = GoogleBooksClient.shared,
+         isbnLab: (any ISBNLabEnriching)? = ISBNLabClient.shared) {
         self.database = database
         self.storage = storage
         self.readium = readium
@@ -56,6 +58,7 @@ final class BookImporter {
         self.classifier = classifier
         self.hardcover = hardcover
         self.googleBooks = googleBooks
+        self.isbnLab = isbnLab
     }
 
     /// Imports a file from anywhere: the Files picker, "Open in…", or the app bundle.
@@ -172,6 +175,7 @@ final class BookImporter {
             guard !Task.isCancelled else { return }
             await updateCatalogPages(id: book.id)
             await self?.updateHardcover(for: book, onWishlistSuggestion: onWishlistSuggestion)
+            await self?.updateISBNLab(for: book.id)
             // Always run after enrichment (or its failure), including fully embedded imports.
             await classifier?.classifyBook(id: book.id, database: database)
             await self?.updateGoogleBooks(for: book.id)
@@ -371,6 +375,19 @@ final class BookImporter {
                 try await database.saveHardcoverReadingMetadata(id: book.id, metadata: nil, recordNoMatch: true)
             }
         } catch { /* Authentication, offline and catalog failures leave the local book usable. */ }
+    }
+
+    /// Fetches subjects from ISBNLab when the book has an ISBN and subjects are still empty.
+    private func updateISBNLab(for id: String) async {
+        guard let isbnLab, !Task.isCancelled,
+              let book = try? await database.book(id: id),
+              let isbn = OpenLibraryISBN.normalize(book.isbn),
+              book.subjects.isEmpty else { return }
+        guard let metadata = try? await isbnLab.metadata(isbn: isbn) else { return }
+        guard !Task.isCancelled else { return }
+        let subjects = BookDetailsText.nonempty(metadata.subjects + metadata.genres)
+        guard !subjects.isEmpty else { return }
+        try? await database.enrichISBNLabSubjects(id: id, subjects: subjects)
     }
 
     /// Maps Google Books categories to genres + tags; fills description and pages when still missing.
