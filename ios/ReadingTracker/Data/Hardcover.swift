@@ -33,6 +33,8 @@ struct HardcoverMetadata: Sendable {
     var pages: BookPageCount?
     /// Nil when the catalog server predates publication year support.
     var publicationYears: HardcoverPublicationYears? = nil
+    /// Only populated by a unique, exact ISBN edition match, like pages.
+    var publisher: String? = nil
     var sourceURL: String { "https://hardcover.app/books/\(bookID)" }
 
     func filling(_ original: Book) -> Book {
@@ -45,6 +47,11 @@ struct HardcoverMetadata: Sendable {
         }
         applyGenreTags(to: &book)
         applyReadingMetadata(to: &book)
+        if (book.publisher ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let publisher = BookDetailsText.nonempty([publisher ?? ""]).first {
+            book.publisher = publisher
+            book.hardcoverFields["publisher"] = sourceURL
+        }
         if book.format == .epub, let pages, pages.count > 0, pages.source == .hardcover,
            book.pageCountSource == nil || book.pageCountSource!.priority >= pages.source.priority {
             book.pageCount = pages.count
@@ -241,7 +248,8 @@ actor HardcoverClient: HardcoverEnriching {
                 return HardcoverMetadata(bookID: record.bookID, description: record.description,
                     series: record.series, genres: record.genres, moods: record.moods,
                     contentWarnings: record.contentWarnings, rating: record.rating,
-                    ratingsCount: record.ratingsCount, pages: pages, publicationYears: publicationYears)
+                    ratingsCount: record.ratingsCount, pages: pages, publicationYears: publicationYears,
+                    publisher: BookDetailsText.nonempty([record.publisher ?? ""]).first)
             } catch {
                 if Task.isCancelled { throw CancellationError() }
                 if case HardcoverError.rateLimited = error { throw error }
@@ -265,6 +273,7 @@ actor HardcoverClient: HardcoverEnriching {
         var ratingsCount: Int?
         var exactEdition: Edition?
         var publicationYears: PublicationYears?
+        var publisher: String?
     }
     private struct Edition: Decodable { var id: Int; var isbn: String; var pages: Int }
     private struct PublicationYears: Decodable {

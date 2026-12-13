@@ -66,6 +66,7 @@ struct Book: Codable, Identifiable, Hashable, Sendable, FetchableRecord, Persist
     /// BCP 47 language tags supplied by the publication, e.g. "en" or "vi".
     var languages: [String] = []
     var isbn: String? = nil
+    var publisher: String? = nil
     var embeddedEditionYear: Int? = nil
     var didReadEmbeddedEditionYear: Bool = false
     var hardcoverPublicationYears: HardcoverPublicationYears? = nil

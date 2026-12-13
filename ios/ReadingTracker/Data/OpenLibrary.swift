@@ -103,7 +103,7 @@ struct OpenLibraryRecord: Decodable, Identifiable {
 }
 
 enum OpenLibraryField: String, CaseIterable, Identifiable {
-    case author, description, series, subjects, languages
+    case author, description, series, subjects, languages, publisher
     var id: String { rawValue }
     var label: String { self == .languages ? "Language" : rawValue.capitalized }
 }
@@ -116,6 +116,7 @@ struct OpenLibraryMetadata {
     var series: [BookSeries]
     var subjects: [String]
     var languages: [String]
+    var publisher: String?
     private var sources: [OpenLibraryField: String] = [:]
     private var workDescription: String?
     var exactEditionPages: BookPageCount? = nil
@@ -131,11 +132,15 @@ struct OpenLibraryMetadata {
         subjects = BookDetailsText.nonempty(edition?.subjects.isEmpty == false ? edition!.subjects : work.subjects)
         // Work-level languages can describe many translations; only use a selected edition.
         languages = edition?.languages ?? []
+        // Publisher is edition-specific too; a work has many publishers.
+        let publishers = BookDetailsText.nonempty(edition?.publishers ?? [])
+        publisher = publishers.isEmpty ? nil : publishers.joined(separator: ", ")
         sources[.author] = work.key
         sources[.description] = BookDetailsText.description(edition?.description) != nil ? edition?.key : work.key
         sources[.series] = edition?.series.isEmpty == false ? edition?.key : work.key
         sources[.subjects] = edition?.subjects.isEmpty == false ? edition?.key : work.key
         sources[.languages] = edition?.key
+        sources[.publisher] = edition?.key
         if exactEdition, let edition, let count = edition.numberOfPages, count > 0 {
             exactEditionPages = BookPageCount(count: count, source: .openLibrary, editionKey: edition.key)
         }
@@ -144,11 +149,12 @@ struct OpenLibraryMetadata {
     func availableFields(for book: Book) -> [OpenLibraryField] {
         OpenLibraryField.allCases.filter {
             switch $0 {
-            case .author: book.author.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !author.isEmpty
+            case .author: ["", "Unknown author"].contains(book.author.trimmingCharacters(in: .whitespacesAndNewlines)) && !author.isEmpty
             case .description: BookDetailsText.description(book.description) == nil && description != nil
             case .series: BookDetailsText.nonempty(book.series.map(\.name)).isEmpty && !series.isEmpty
             case .subjects: BookDetailsText.nonempty(book.subjects).isEmpty && !subjects.isEmpty
             case .languages: BookDetailsText.nonempty(book.languages).isEmpty && !languages.isEmpty
+            case .publisher: (book.publisher ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && publisher != nil
             }
         }
     }
@@ -160,6 +166,7 @@ struct OpenLibraryMetadata {
         case .series: series.map(\.name).joined(separator: " · ")
         case .subjects: subjects.joined(separator: " · ")
         case .languages: languages.map { Locale.current.localizedString(forLanguageCode: $0) ?? $0 }.joined(separator: ", ")
+        case .publisher: publisher ?? ""
         }
     }
 
@@ -190,6 +197,7 @@ struct OpenLibraryMetadata {
         if additions.contains(.series) { book.series = series }
         if additions.contains(.subjects) { book.subjects = subjects }
         if additions.contains(.languages) { book.languages = languages }
+        if additions.contains(.publisher) { book.publisher = publisher }
         book.openLibraryWorkKey = workKey
         book.openLibraryEditionKey = editionKey
         for field in additions where field != .description && field != .author {

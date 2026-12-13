@@ -118,6 +118,7 @@ final class BookImporter {
                 subjects: pdfMetadata?.subjects ?? metadata.subjects.compactMap { Self.clean($0.name) },
                 languages: pdfMetadata?.languages ?? metadata.languages.compactMap { Self.clean($0) },
                 isbn: isbn,
+                publisher: pdfMetadata?.publisher ?? Self.joinedPublishers(metadata.publishers.map(\.name)),
                 embeddedEditionYear: format == .epub ? Self.editionYear(from: metadata.published) : pdfMetadata?.editionYear,
                 didReadEmbeddedEditionYear: true,
                 pageCount: initialPages?.count,
@@ -529,6 +530,11 @@ final class BookImporter {
                 return seen.insert(comparisonKey).inserted ? cleaned : nil
             }
         return authors.joined(separator: ", ")
+    }
+
+    nonisolated static func joinedPublishers(_ names: [String]) -> String? {
+        let publishers = BookDetailsText.nonempty(names)
+        return publishers.isEmpty ? nil : publishers.joined(separator: ", ")
     }
 
     private nonisolated static func clean(_ text: String?) -> String? {

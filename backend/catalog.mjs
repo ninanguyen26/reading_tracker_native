@@ -67,6 +67,8 @@ function metadata(record, edition = null, matchedISBN = null) {
     ratingsCount,
     exactEdition: editionID && Number.isInteger(edition.pages) && edition.pages > 0
       ? {id: editionID, isbn: matchedISBN, pages: edition.pages} : null,
+    publisher: editionID && typeof edition.publisher?.name === 'string' && edition.publisher.name.trim()
+      ? edition.publisher.name.trim().slice(0,300) : null,
     publicationYears: {
       releaseYear: publicationYear(record.release_year),
       exactEdition: editionID && editionYear ? {id: editionID, isbn: matchedISBN, year: editionYear} : null
@@ -622,7 +624,7 @@ export class Catalog {
     if (value.isbn) {
       const result = await this.query(`query Edition($isbn:String!) {
         editions(where:{_or:[{isbn_10:{_eq:$isbn}},{isbn_13:{_eq:$isbn}}]},limit:2) {
-          id isbn_10 isbn_13 pages release_year book { ${fields} }
+          id isbn_10 isbn_13 pages release_year publisher { name } book { ${fields} }
         }
       }`,{isbn:value.isbn});
       if (!Array.isArray(result.editions)) throw new CatalogError(502,'invalid_catalog_response');

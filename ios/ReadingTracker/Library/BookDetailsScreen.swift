@@ -28,6 +28,7 @@ struct BookDetailsScreen: View {
     @State private var expandedDescription = false
     @State private var loadingPages = true
     @State private var showingContentWarnings = false
+    @State private var showingSources = false
     @State private var readingStatusError: String?
     @State private var savedLocationUnavailable = false
     @State private var finishedBook: Book?
@@ -120,7 +121,7 @@ struct BookDetailsScreen: View {
             ToolbarItem(placement: .topBarTrailing) { bookActions }
         }
         .disabled(deletingBook)
-        .sheet(isPresented: $showingLookup) { OpenLibraryLookupScreen(book: book) { book = $0 } }
+        .sheet(isPresented: $showingLookup) { OpenLibraryLookupScreen(book: book, coverURL: coverURL) { book = $0 }.presentationDetents([.large]) }
         .sheet(isPresented: $showingGenres) { BookGenreEditor(book: book) { book = $0 } }
         .sheet(isPresented: $showingTags) { TagsEditor(book: book, libraryTags: allLibraryTags) { book = $0 }.presentationDetents([.medium, .large]) }
         .sheet(isPresented: $showingShelves) { ManageBookShelvesSheet(bookID: book.id) }
@@ -272,12 +273,29 @@ struct BookDetailsScreen: View {
         }
         metadataCard
         BookDiscoverySection(book: book, coverURL: coverURL, libraryBooks: libraryBooks, onOpenBook: onOpenBook)
-        Button { showingLookup = true } label: {
-            Label("Find Missing Details", systemImage: "magnifyingglass")
-                .frame(maxWidth: .infinity)
+        if let missingSubtitle = book.missingLookupDetailsSubtitle {
+            Button { showingLookup = true } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "magnifyingglass")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Find Missing Details")
+                        Text(missingSubtitle)
+                            .font(.caption)
+                            .foregroundStyle(AppPalette.secondaryText)
+                            .multilineTextAlignment(.leading)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AppPalette.secondaryText)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 12)
+            }
+            .buttonStyle(DetailsActionStyle())
+            .accessibilityLabel("Find Missing Details, missing: \(missingSubtitle)")
+            .accessibilityIdentifier("find-missing-details")
         }
-        .buttonStyle(DetailsActionStyle())
-        .accessibilityIdentifier("find-missing-details")
         if !metadataSources.isEmpty { sourcesCard }
     }
 
@@ -576,6 +594,9 @@ struct BookDetailsScreen: View {
         VStack(alignment: .leading, spacing: 14) {
             heading("Metadata")
             metadataRow("Format", value: book.format.label)
+            if let publisher = book.publisher, !publisher.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                metadataRow("Publisher", value: publisher)
+            }
             if let publicationYear = book.publicationYear {
                 metadataRow(publicationYear.label, value: String(publicationYear.year))
             }
@@ -641,35 +662,59 @@ struct BookDetailsScreen: View {
     }
 
     private var sourcesCard: some View {
-        DisclosureGroup {
-            VStack(spacing: 8) {
-                ForEach(Array(Set(metadataSources.values)).sorted(), id: \.self) { key in
-                    Link(destination: URL(string: key.hasPrefix("https://hardcover.app/") ? key : "https://openlibrary.org\(key)")!) {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation { showingSources.toggle() }
+            } label: {
+                HStack {
+                    heading("Metadata Sources")
+                    Spacer()
+                    Image(systemName: showingSources ? "chevron.down" : "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AppPalette.secondaryText)
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(showingSources ? "Hide metadata sources" : "Show metadata sources")
+            .accessibilityIdentifier("metadata-sources-disclosure")
+
+            if showingSources {
+                let keys = Array(Set(metadataSources.values)).sorted()
+                ForEach(Array(keys.enumerated()), id: \.element) { pair in
+                    Divider().padding(.leading, 16)
+                    Link(destination: URL(string: pair.element.hasPrefix("https://hardcover.app/") ? pair.element : "https://openlibrary.org\(pair.element)")!) {
                         HStack(spacing: 12) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(key.hasPrefix("https://hardcover.app/") ? "Hardcover" : "Open Library").font(.subheadline.weight(.semibold))
-                                Text(metadataSources.filter { $0.value == key }.keys.sorted().map {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(pair.element.hasPrefix("https://hardcover.app/") ? "Hardcover" : "Open Library")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(AppPalette.text)
+                                    .multilineTextAlignment(.leading)
+                                Text(metadataSources.filter { $0.value == pair.element }.keys.sorted().map {
                                     $0 == "contentWarnings" ? "Content Warnings" :
                                         OpenLibraryField(rawValue: $0)?.label ?? $0.capitalized
                                 }.joined(separator: ", "))
-                                .font(.caption).foregroundStyle(AppPalette.secondaryText)
+                                .font(.caption)
+                                .foregroundStyle(AppPalette.secondaryText)
+                                .multilineTextAlignment(.leading)
                             }
                             Spacer(minLength: 0)
-                            Image(systemName: "arrow.up.right.square")
+                            Image(systemName: "arrow.up.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(AppPalette.secondaryText)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(DetailsActionStyle())
+                    .buttonStyle(.plain)
                 }
             }
-            .padding(.top, 12)
-        } label: {
-            Label("Metadata Sources", systemImage: "link")
-                .font(.subheadline.weight(.medium))
-                .frame(minHeight: 44)
-                .foregroundStyle(AppPalette.secondaryText)
         }
-        .detailsCard()
+        .detailsCard(padding: 0)
     }
 
     private func heading(_ title: String) -> some View {

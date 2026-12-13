@@ -9,16 +9,18 @@ struct GoogleBooksMetadata: Sendable {
     var pageCount: Int?
     var categories: [String]
     var language: String?
+    var publisher: String? = nil
 }
 
 enum GoogleBooksApplyField: String, Identifiable, CaseIterable {
-    case description, pageCount, language, tagsAndGenres
+    case description, pageCount, language, publisher, tagsAndGenres
     var id: String { rawValue }
     var label: String {
         switch self {
         case .description: return "Description"
         case .pageCount: return "Page Count"
         case .language: return "Language"
+        case .publisher: return "Publisher"
         case .tagsAndGenres: return "Tags & Genres"
         }
     }
@@ -34,6 +36,7 @@ struct GoogleBooksVolume: Identifiable, Sendable {
     let categories: [String]
     let mainCategory: String?
     let language: String?
+    var publisher: String? = nil
 }
 
 /// Searches the Google Books API by ISBN first, then title and author.
@@ -122,7 +125,8 @@ actor GoogleBooksClient: GoogleBooksEnriching {
                 pageCount: pageCount.flatMap { $0 > 0 ? $0 : nil },
                 categories: info["categories"] as? [String] ?? [],
                 mainCategory: info["mainCategory"] as? String,
-                language: info["language"] as? String
+                language: info["language"] as? String,
+                publisher: BookDetailsText.nonempty([info["publisher"] as? String ?? ""]).first
             )
         }
     }
@@ -132,7 +136,7 @@ actor GoogleBooksClient: GoogleBooksEnriching {
         var queryItems = [
             URLQueryItem(name: "q", value: query),
             URLQueryItem(name: "maxResults", value: "5"),
-            URLQueryItem(name: "fields", value: "items(volumeInfo(title,authors,description,pageCount,categories,language))")
+            URLQueryItem(name: "fields", value: "items(volumeInfo(title,authors,description,pageCount,categories,language,publisher))")
         ]
         if !Secrets.googleBooksAPIKey.isEmpty { queryItems.append(URLQueryItem(name: "key", value: Secrets.googleBooksAPIKey)) }
         components.queryItems = queryItems
@@ -157,7 +161,8 @@ actor GoogleBooksClient: GoogleBooksEnriching {
                 description: BookDetailsText.description(info.description),
                 pageCount: info.pageCount.flatMap { $0 > 0 ? $0 : nil },
                 categories: info.categories ?? [],
-                language: info.language
+                language: info.language,
+                publisher: BookDetailsText.nonempty([info.publisher ?? ""]).first
             )
         }
         return nil
@@ -199,5 +204,6 @@ private struct GoogleBooksVolumeInfo: Decodable {
     var pageCount: Int?
     var categories: [String]?
     var language: String?
+    var publisher: String?
     var publishedDate: String?
 }

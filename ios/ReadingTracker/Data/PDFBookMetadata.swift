@@ -9,6 +9,7 @@ struct PDFBookMetadata {
     var languages: [String] = []
     var editionYear: Int?
     var isbn: String?
+    var publisher: String?
 
     init(url: URL) {
         guard let document = PDFDocument(url: url), let pdf = document.documentRef else { return }
@@ -50,6 +51,8 @@ struct PDFBookMetadata {
         if !languageTags.isEmpty { languages = Self.unique(languageTags) }
 
         isbn = OpenLibraryISBN.uniqueISBN(in: xmp.values(namespace: BookMetadataXML.dc, name: "identifier"))
+        publisher = Self.unique(xmp.values(namespace: BookMetadataXML.dc, name: "publisher")).joined(separator: ", ")
+        if publisher?.isEmpty == true { publisher = nil }
 
         // Dublin Core `issued` explicitly describes publication. Generic XMP dates do not.
         let issuedDates = xmp.values(namespace: BookMetadataXML.dcterms, name: "issued")

@@ -108,9 +108,10 @@ test('lookup and preview return the full catalog description', async () => {
   assert.match(requests[1].body.query, /\bid description\b/);
 });
 test('exact ISBN supplies edition pages and separate tag categories; credentials go only upstream',async()=>{
-  const {catalog,requests}=setup(()=>result({editions:[{id:11,isbn_13:'9780140328721',pages:320,book}]}));
+  const {catalog,requests}=setup(()=>result({editions:[{id:11,isbn_13:'9780140328721',pages:320,publisher:{name:'Puffin'},book}]}));
   const data=await catalog.lookup({...input,isbn:'9780140328721'});
   assert.equal(data.exactEdition.pages,320);assert.equal(data.exactEdition.isbn,'9780140328721');
+  assert.equal(data.publisher,'Puffin');assert.match(requests[0].body.query,/publisher \{ name \}/);
   assert.equal(data.series[0].position,2.5);assert.deepEqual(data.genres,['Fantasy']);
   assert.deepEqual(data.moods,['Dark']);assert.deepEqual(data.contentWarnings,['Blood']);
   assert.equal(data.rating,4.24);assert.equal(data.ratingsCount,1283);
@@ -135,13 +136,14 @@ test('book and ISBN edition years are independent of each other and of page coun
   assert.equal(data.exactEdition,null);
   assert.deepEqual(data.publicationYears,{releaseYear:1980,exactEdition:{id:11,isbn:edition.isbn_13,year:2018}});
   assert.deepEqual((await catalog.lookup(input)).publicationYears,{releaseYear:1980,exactEdition:null});
-  assert.match(requests[0].body.query,/pages release_year book \{[^}]*release_year/);
+  assert.match(requests[0].body.query,/pages release_year publisher \{ name \} book \{[^}]*release_year/);
   const missing=setup(()=>result({editions:[{...edition,book:{...book,release_year:0}}]}));
   assert.equal((await missing.catalog.lookup({...input,isbn:edition.isbn_13})).publicationYears.releaseYear,null);
 });
-test('title and author match cannot supply pages; mismatched authors rejected',async()=>{
+test('title and author match cannot supply pages or publisher; mismatched authors rejected',async()=>{
   const {catalog}=setup(()=>result({books:[{...book,pages:999}]}));
   assert.equal((await catalog.lookup(input)).exactEdition,null);
+  assert.equal((await catalog.lookup(input)).publisher,null);
   assert.equal(await catalog.lookup({...input,author:'Different Author'}),null);
 });
 test('duplicate ISBNs and ambiguous title matches rejected',async()=>{

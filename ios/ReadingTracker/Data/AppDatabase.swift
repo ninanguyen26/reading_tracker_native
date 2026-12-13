@@ -286,6 +286,9 @@ final class AppDatabase: Sendable {
         migrator.registerMigration("v27-file-hash") { db in
             try db.alter(table: "book") { $0.add(column: "fileHash", .text) }
         }
+        migrator.registerMigration("v28-publisher") { db in
+            try db.alter(table: "book") { $0.add(column: "publisher", .text) }
+        }
         return migrator
     }
 
@@ -907,6 +910,10 @@ final class AppDatabase: Sendable {
                BookDetailsText.languageCode(lang) != nil {
                 book.languages = [lang]
             }
+            if (book.publisher ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               let publisher = metadata.publisher {
+                book.publisher = publisher
+            }
             book.tags = tags
             try book.update(db)
         }
@@ -925,6 +932,7 @@ final class AppDatabase: Sendable {
         description: String?,
         pageCount: Int?,
         language: String?,
+        publisher: String? = nil,
         tags: [String]?,
         genreDecision: GenreDecision?
     ) async throws -> Book {
@@ -939,6 +947,7 @@ final class AppDatabase: Sendable {
             if let lang = language, BookDetailsText.languageCode(lang) != nil {
                 book.languages = [lang]
             }
+            if let publisher { book.publisher = publisher }
             if let tags { book.tags = tags }
             if let decision = genreDecision, book.genreSource != "manual" {
                 book.genres = decision.genres
