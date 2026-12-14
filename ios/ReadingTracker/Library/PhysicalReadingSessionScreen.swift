@@ -79,7 +79,7 @@ struct PhysicalReadingSessionScreen: View {
             VStack(spacing: 20) {
                 Spacer()
                 BookCoverView(book: book, coverURL: coverURL)
-                    .frame(width: 120)
+                    .frame(width: 170)
                 VStack(spacing: 4) {
                     Text(book.title)
                         .font(.system(.title3, design: .serif).weight(.semibold))

@@ -143,7 +143,7 @@ struct BookDetailsScreen: View {
                 case .about:
                     about
                 case .myReading:
-                    BookReadingActivity(book: book)
+                    BookReadingActivity(book: $book)
                     overallMoodsCard
                     thoughtsCard
                     ReactionHistory(bookID: book.id) { reaction in
@@ -794,12 +794,13 @@ struct BookDetailsScreen: View {
 }
 
 private struct BookReadingActivity: View {
-    let book: Book
+    @Binding var book: Book
     @EnvironmentObject private var environment: AppEnvironment
     @State private var activity: ReadingActivity?
     @State private var loadFailed = false
     @State private var editingStartDate = false
     @State private var editingFinishDate = false
+    @State private var showingSessions = false
     @State private var pendingStartDate: Date = .now
     @State private var pendingFinishDate: Date = .now
 
@@ -816,7 +817,9 @@ private struct BookReadingActivity: View {
                     pendingFinishDate = book.finishedReadingAt ?? .now
                     editingFinishDate = true
                 }
-                metricCard("Sessions", value: Text(activity?.sessions.formatted() ?? "—"))
+                editableMetricCard("Sessions", value: Text(activity?.sessions.formatted() ?? "—")) {
+                    showingSessions = true
+                }
                 metricCard("Avg. session length", value: durationLabel(activity?.averageSessionSeconds))
                 metricCard("Reading speed", value: speedLabel(activity?.pagesPerMinute(pageCount: book.pageCount)))
                 metricCard("Total time", value: durationLabel(activity?.totalSeconds))
@@ -840,6 +843,9 @@ private struct BookReadingActivity: View {
             } onClear: {
                 Task { try? await environment.database.setFinishedReadingAt(nil, for: book.id) }
             }
+        }
+        .sheet(isPresented: $showingSessions) {
+            ReadingSessionsSheet(book: book) { book = $0 }
         }
         .task(id: book.id) {
             activity = nil
@@ -869,6 +875,26 @@ private struct BookReadingActivity: View {
                     .foregroundStyle(AppPalette.secondaryText)
             }
             .buttonStyle(.plain)
+        }
+        .detailsCard(padding: 12)
+    }
+
+    private func editableMetricCard(_ title: String, value: Text, onEdit: @escaping () -> Void) -> some View {
+        ZStack(alignment: .topTrailing) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title)
+                    .font(.caption)
+                    .foregroundStyle(AppPalette.secondaryText)
+                value.font(.subheadline.weight(.semibold))
+            }
+            .frame(maxWidth: .infinity, minHeight: 40, alignment: .topLeading)
+            Button(action: onEdit) {
+                Image(systemName: "pencil")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(AppPalette.secondaryText)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Edit \(title.lowercased())")
         }
         .detailsCard(padding: 12)
     }
