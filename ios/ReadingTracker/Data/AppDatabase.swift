@@ -454,6 +454,53 @@ final class AppDatabase: Sendable {
         }
     }
 
+    /// Logs a timed physical-book session as reading intervals (one per
+    /// unpaused segment, sharing a session ID), so it counts in the same
+    /// stats as ebook reading. `progressAdvanced` is split across segments
+    /// in proportion to their duration. Returns the saved book when the
+    /// session marks it finished.
+    @discardableResult
+    func logPhysicalReadingSession(id: String, segments: [(start: Date, end: Date)],
+                                   progressAdvanced: Double, progression: Double,
+                                   finished: Bool) async throws -> Book? {
+        let segments = segments.filter { $0.end > $0.start }
+        guard let first = segments.first, let last = segments.last else { return nil }
+        let totalSeconds = segments.reduce(0) { $0 + $1.end.timeIntervalSince($1.start) }
+        let sessionID = UUID().uuidString
+        return try await writer.write { db in
+            for segment in segments {
+                let share = totalSeconds > 0
+                    ? progressAdvanced * segment.end.timeIntervalSince(segment.start) / totalSeconds
+                    : 0
+                try db.execute(sql: """
+                    INSERT INTO readingInterval (bookId, startedAt, endedAt, sessionId, progressAdvanced)
+                    SELECT id, ?, ?, ?, ? FROM book WHERE id = ?
+                    ON CONFLICT(bookId, endedAt) DO NOTHING
+                    """, arguments: [segment.start.timeIntervalSince1970, segment.end.timeIntervalSince1970,
+                                      sessionID, share, id])
+            }
+            try db.execute(sql: """
+                UPDATE book SET progression = ?, lastOpenedAt = ?,
+                    readingStatus = CASE WHEN ? THEN ?
+                                         WHEN readingStatus IN (?, ?) THEN ?
+                                         ELSE readingStatus END,
+                    startedReadingAt = COALESCE(startedReadingAt, ?),
+                    finishedReadingAt = CASE WHEN ? THEN ? ELSE finishedReadingAt END,
+                    didNotFinishAt = CASE WHEN ? OR readingStatus IN (?, ?) THEN NULL
+                                          ELSE didNotFinishAt END
+                WHERE id = ?
+                """, arguments: [min(max(progression, 0), 1), last.end,
+                                  finished, ReadingStatus.finished,
+                                  ReadingStatus.tbr, ReadingStatus.dnf, ReadingStatus.reading,
+                                  first.start,
+                                  finished, last.end,
+                                  finished, ReadingStatus.tbr, ReadingStatus.dnf,
+                                  id])
+            guard finished, db.changesCount > 0 else { return nil }
+            return try Book.fetchOne(db, key: id)
+        }
+    }
+
     func observeReadingActivity(id: String) -> AsyncValueObservation<ReadingActivity> {
         ValueObservation.tracking { db in
             // Adjacent checkpoints recorded before session IDs were introduced belonged to one session.

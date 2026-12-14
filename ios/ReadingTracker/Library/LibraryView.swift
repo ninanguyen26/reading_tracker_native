@@ -19,6 +19,7 @@ struct LibraryView: View {
     @State private var selectedTab: AppTab = .library
     @FocusState private var searchFocused: Bool
     @State private var bookToDelete: Book?
+    @State private var physicalSessionBook: Book?
     @State private var finishedBook: Book?
     @State private var bookToReview: Book?
     @State private var shelfToDelete: Shelf?
@@ -227,6 +228,16 @@ struct LibraryView: View {
                     model.importPhysicalBook(isbn: isbn)
                 }
             }
+            .fullScreenCover(item: $physicalSessionBook) { book in
+                PhysicalReadingSessionScreen(book: book, coverURL: model.coverURL(for: book),
+                                             database: model.environment.database) { finished in
+                    // Let the cover finish dismissing before the review sheet.
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(500))
+                        finishedBook = finished
+                    }
+                }
+            }
         }
     }
 
@@ -261,7 +272,9 @@ struct LibraryView: View {
                 BookDetailsScreen(book: book, coverURL: model.coverURL(for: book),
                                   fromReader: fromReader, libraryBooks: model.books) {
                     guard path.last == route else { return }
-                    if fromReader {
+                    if book.format == .physical {
+                        physicalSessionBook = book
+                    } else if fromReader {
                         path.removeLast()
                     } else {
                         path[path.count - 1] = .reader(book.id)
@@ -537,10 +550,17 @@ struct LibraryView: View {
             HStack(alignment: .top, spacing: spacing) {
                 ForEach(books) { book in
                     VStack(alignment: .leading, spacing: 0) {
-                        NavigationLink(value: Route.reader(book.id)) {
-                            cardCell(book, showsProgressRating: false)
+                        if book.format == .physical {
+                            Button { physicalSessionBook = book } label: {
+                                cardCell(book, showsProgressRating: false)
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            NavigationLink(value: Route.reader(book.id)) {
+                                cardCell(book, showsProgressRating: false)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
 
                         VStack(alignment: .leading, spacing: 4) {
                             HomeReadingDates(book: book, database: model.environment.database)
@@ -944,7 +964,12 @@ struct LibraryView: View {
                 }
 
                 HStack(spacing: 8) {
-                    if book.format != .physical {
+                    if book.format == .physical {
+                        Button { physicalSessionBook = book } label: {
+                            Label(book.readingStatus == .reading ? "Continue Reading" : "Read Book", systemImage: "book")
+                        }
+                        .buttonStyle(LibraryCardActionStyle(outlined: false))
+                    } else {
                         NavigationLink(value: Route.reader(book.id)) {
                             Label(book.readingStatus == .reading ? "Continue Reading" : "Read Book", systemImage: "book")
                         }

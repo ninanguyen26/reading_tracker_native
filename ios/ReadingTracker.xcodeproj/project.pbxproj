@@ -43,6 +43,7 @@
 		697CAE139747241DAACB8ACF /* ReaderSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C077BBCAEA8413D2D9E1B13 /* ReaderSettingsTests.swift */; };
 		6B4B73BE70D91703AAB60036 /* secondary-isbn.epub in Resources */ = {isa = PBXBuildFile; fileRef = 1BDD5BD3B13C54ED126BB5A9 /* secondary-isbn.epub */; };
 		6BB5C4AADB25306498D06387 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14D1D70729B59C9A3A81DF98 /* LibraryView.swift */; };
+		A7E3B91C5D204F68A1C94E07 /* PhysicalReadingSessionScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C41D9A2E7B3F4A6D8E5C1029 /* PhysicalReadingSessionScreen.swift */; };
 		6F9EDEFA34C9AA69918C2F4D /* OpenLibraryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2A4215EE2C96286EA8156AE /* OpenLibraryTests.swift */; };
 		7836F985C904B844A66B4AEB /* ReaderSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47896E74BC5C442F93483548 /* ReaderSettings.swift */; };
 		7B8DAF3E2B3F872BAECFF8C4 /* Bookmark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 952A7BE71511A39EA74ACD34 /* Bookmark.swift */; };
@@ -123,6 +124,7 @@
 		0C89370C566A564B1A20E0FF /* BookGenre.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookGenre.swift; sourceTree = "<group>"; };
 		0D6809709266240D0FF99F38 /* Highlight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Highlight.swift; sourceTree = "<group>"; };
 		14D1D70729B59C9A3A81DF98 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
+		C41D9A2E7B3F4A6D8E5C1029 /* PhysicalReadingSessionScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicalReadingSessionScreen.swift; sourceTree = "<group>"; };
 		175CF5C1F76CD082A121CA14 /* ReaderModel+Highlights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReaderModel+Highlights.swift"; sourceTree = "<group>"; };
 		1965FFBDBACFBAED6B7C97DB /* AppleGenreModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleGenreModel.swift; sourceTree = "<group>"; };
 		1991B66B2B8E8D0001DD6B42 /* ShelfUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShelfUITests.swift; sourceTree = "<group>"; };
@@ -291,6 +293,7 @@
 				14D1D70729B59C9A3A81DF98 /* LibraryView.swift */,
 				3061A21A2C74B1BE7D5A249E /* ManageBookShelvesSheet.swift */,
 				DF84CE09CB0EBA621C95A8DF /* OpenLibraryLookupScreen.swift */,
+				C41D9A2E7B3F4A6D8E5C1029 /* PhysicalReadingSessionScreen.swift */,
 				BC4E921582422713D31182C9 /* TagsEditor.swift */,
 			);
 			path = Library;
@@ -592,6 +595,7 @@
 				07F898D3A86AC6F09BEF90E1 /* NotesExport.swift in Sources */,
 				8BB57367EE4D5C4BB0235B68 /* OpenLibrary.swift in Sources */,
 				51F65E25958181760F940FF8 /* OpenLibraryLookupScreen.swift in Sources */,
+				A7E3B91C5D204F68A1C94E07 /* PhysicalReadingSessionScreen.swift in Sources */,
 				86AAA49132B0ADBC3B8C559A /* PDFBookMetadata.swift in Sources */,
 				E0AEE2E45041CE174F20CFB9 /* ReactionHistory.swift in Sources */,
 				3905EC8979A9CF1DD357F68D /* ReactionPicker.swift in Sources */,
