@@ -477,8 +477,8 @@ private struct ReadingTotalsCards: View {
             case .all, .finished:
                 card("Books Read", value: eventBooks.count.formatted())
                 activityCards()
-                card("Avg. Time to Finish", value: averageDurationLabel,
-                     accessibilityTitle: "Average time to finish a book")
+                card("Median Time to Finish", value: medianDurationLabel,
+                     accessibilityTitle: "Median time to finish a book")
             case .tbr:
                 card(interval == nil ? "TBR Books" : "Books Added", value: eventBooks.count.formatted())
                 card("Total Pages", value: totalPageCountLabel)
@@ -490,7 +490,7 @@ private struct ReadingTotalsCards: View {
             case .dnf:
                 card("DNF Books", value: eventBooks.count.formatted())
                 activityCards()
-                card("Avg. Time Before DNF", value: averageDurationLabel)
+                card("Median Time Before DNF", value: medianDurationLabel)
             }
         }
         .task(id: "\(scope.id)-\(interval?.start.timeIntervalSince1970 ?? -1)") {
@@ -553,15 +553,22 @@ private struct ReadingTotalsCards: View {
         return pages > 0 ? "≈\(count)" : count
     }
 
-    private var averageDurationLabel: String? {
+    /// Median calendar time from start to finish (or DNF). Calendar time,
+    /// not session time, so books read outside the app with only start and
+    /// finish dates still count; median so one abandoned-then-finished book
+    /// or same-day import can't drag the number.
+    private var medianDurationLabel: String? {
         let durations = eventBooks.compactMap { book -> TimeInterval? in
             guard let startedAt = book.startedReadingAt else { return nil }
             let endedAt = scope == .dnf ? book.didNotFinishAt : book.finishedReadingAt
             guard let endedAt, endedAt >= startedAt else { return nil }
             return endedAt.timeIntervalSince(startedAt)
-        }
+        }.sorted()
         guard !durations.isEmpty else { return nil }
-        let seconds = durations.reduce(0, +) / Double(durations.count)
+        let middle = durations.count / 2
+        let seconds = durations.count.isMultiple(of: 2)
+            ? (durations[middle - 1] + durations[middle]) / 2
+            : durations[middle]
         if seconds < 86_400 { return readingDurationLabel(seconds) }
         return Duration.seconds(seconds.rounded()).formatted(
             .units(allowed: [.days, .hours], width: .abbreviated, maximumUnitCount: 2)
