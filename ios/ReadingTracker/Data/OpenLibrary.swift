@@ -239,9 +239,11 @@ enum OpenLibraryError: LocalizedError {
 protocol OpenLibraryEnriching: Sendable {
     func metadata(for book: Book) async throws -> OpenLibraryMetadata?
     func exactEditionPages(for book: Book) async throws -> BookPageCount?
+    func rating(workKey: String) async throws -> CommunityRating?
 }
 extension OpenLibraryEnriching {
     func exactEditionPages(for book: Book) async throws -> BookPageCount? { nil }
+    func rating(workKey: String) async throws -> CommunityRating? { nil }
 }
 
 /// Requests follow imports, manual lookups, or an opened book preview. One per second, bounded caching,
@@ -302,6 +304,19 @@ actor OpenLibraryClient: OpenLibraryEnriching {
         }
         guard let match = try await uniqueWork(title: book.title, author: book.author) else { return nil }
         return OpenLibraryMetadata(work: try await work(match.key), edition: nil, authorNames: match.author_name)
+    }
+
+    /// Community rating for a work; nil when nobody has rated it there.
+    func rating(workKey: String) async throws -> CommunityRating? {
+        guard Self.validKey(workKey, kind: "works", suffix: "W") else { return nil }
+        struct Ratings: Decodable {
+            struct Summary: Decodable { var average: Double?; var count: Int? }
+            var summary: Summary?
+        }
+        let result: Ratings = try await fetch(URL(string: "https://openlibrary.org\(workKey)/ratings.json")!)
+        guard let average = result.summary?.average, let count = result.summary?.count,
+              count > 0, average > 0, average <= 5 else { return nil }
+        return CommunityRating(average: average, count: count)
     }
 
     func previewSynopsis(for book: DiscoveryBook, language: String) async throws -> String? {

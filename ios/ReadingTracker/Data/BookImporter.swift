@@ -42,6 +42,7 @@ final class BookImporter {
     private var pageTasks: [String: Task<Void, Never>] = [:]
     private var checkingPublicationYears: Set<String> = []
     private var backfillingHardcoverReadingMetadata = false
+    private var backfillingCommunityRatings = false
 
     static let coverSize = CGSize(width: 600, height: 900)
 
@@ -170,6 +171,9 @@ final class BookImporter {
                         try Task.checkCancellation()
                         _ = try await database.enrichBook(id: book.id, metadata: metadata,
                             fields: Set(OpenLibraryField.allCases), classify: false, preferLongerDescription: true)
+                        let rating = try? await openLibrary.rating(workKey: metadata.workKey)
+                        try? await database.saveOpenLibraryRating(id: book.id, workKey: metadata.workKey,
+                                                                  rating: rating ?? nil)
                     }
                 } catch { /* Keep the local import even if lookup fails. */ }
             }
@@ -180,6 +184,7 @@ final class BookImporter {
             // Always run after enrichment (or its failure), including fully embedded imports.
             await classifier?.classifyBook(id: book.id, database: database)
             await self?.updateGoogleBooks(for: book.id)
+            try? await database.markCommunityRatingsChecked(id: book.id)
         }
     }
 
@@ -265,6 +270,26 @@ final class BookImporter {
                 try await database.saveHardcoverReadingMetadata(id: book.id, metadata: metadata)
             }
         } catch { /* Resume remaining lookups next launch after an interruption. */ }
+    }
+
+    /// Fill/refresh Open Library and Google Books community ratings, a batch
+    /// per launch so a large library doesn't hammer either API.
+    func backfillCommunityRatings() async {
+        guard !backfillingCommunityRatings else { return }
+        backfillingCommunityRatings = true
+        defer { backfillingCommunityRatings = false }
+        guard let books = try? await database.booksNeedingCommunityRatings(limit: 50) else { return }
+        for book in books where enrichments[book.id] == nil {
+            if Task.isCancelled { return }
+            if let openLibrary, let workKey = book.openLibraryWorkKey {
+                let rating = try? await openLibrary.rating(workKey: workKey)
+                try? await database.saveOpenLibraryRating(id: book.id, workKey: workKey, rating: rating ?? nil)
+            }
+            if let googleBooks, let metadata = try? await googleBooks.metadata(for: book), let metadata {
+                try? await database.saveGoogleBooksRating(id: book.id, rating: metadata.rating)
+            }
+            try? await database.markCommunityRatingsChecked(id: book.id)
+        }
     }
 
     /// Revisit old unclassified books using their saved evidence and fill missing Hardcover tags.

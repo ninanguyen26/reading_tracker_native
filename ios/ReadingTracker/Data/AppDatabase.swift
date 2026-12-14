@@ -292,6 +292,15 @@ final class AppDatabase: Sendable {
         migrator.registerMigration("v29-google-books-fields") { db in
             try db.alter(table: "book") { $0.add(column: "googleBooksFields", .text).notNull().defaults(to: "{}") }
         }
+        migrator.registerMigration("v30-community-ratings") { db in
+            try db.alter(table: "book") {
+                $0.add(column: "openLibraryRating", .double)
+                $0.add(column: "openLibraryRatingsCount", .integer)
+                $0.add(column: "googleBooksRating", .double)
+                $0.add(column: "googleBooksRatingsCount", .integer)
+                $0.add(column: "communityRatingsUpdatedAt", .datetime)
+            }
+        }
         return migrator
     }
 
@@ -924,6 +933,54 @@ final class AppDatabase: Sendable {
             }
             book.tags = tags
             if !tags.isEmpty { book.googleBooksFields["tags"] = source }
+            if let rating = metadata.rating {
+                book.googleBooksRating = rating.average
+                book.googleBooksRatingsCount = rating.count
+                book.googleBooksFields["rating"] = source
+            }
+            try book.update(db)
+        }
+    }
+
+    func saveOpenLibraryRating(id: String, workKey: String, rating: CommunityRating?) async throws {
+        try await writer.write { db in
+            guard var book = try Book.fetchOne(db, key: id) else { return }
+            if book.openLibraryWorkKey == nil { book.openLibraryWorkKey = workKey }
+            if let rating {
+                book.openLibraryRating = rating.average
+                book.openLibraryRatingsCount = rating.count
+                book.openLibraryFields["rating"] = workKey
+            }
+            try book.update(db)
+        }
+    }
+
+    func saveGoogleBooksRating(id: String, rating: CommunityRating?) async throws {
+        guard let rating else { return }
+        try await writer.write { db in
+            guard var book = try Book.fetchOne(db, key: id) else { return }
+            book.googleBooksRating = rating.average
+            book.googleBooksRatingsCount = rating.count
+            book.googleBooksFields["rating"] = "https://books.google.com"
+            try book.update(db)
+        }
+    }
+
+    /// Books whose Open Library / Google Books ratings were never checked or
+    /// are over a month old, oldest first.
+    func booksNeedingCommunityRatings(limit: Int) async throws -> [Book] {
+        let staleBefore = Date().addingTimeInterval(-30 * 24 * 60 * 60)
+        return try await allBooks()
+            .filter { ($0.communityRatingsUpdatedAt ?? .distantPast) < staleBefore }
+            .sorted { ($0.communityRatingsUpdatedAt ?? .distantPast) < ($1.communityRatingsUpdatedAt ?? .distantPast) }
+            .prefix(limit)
+            .map { $0 }
+    }
+
+    func markCommunityRatingsChecked(id: String) async throws {
+        try await writer.write { db in
+            guard var book = try Book.fetchOne(db, key: id) else { return }
+            book.communityRatingsUpdatedAt = Date()
             try book.update(db)
         }
     }
@@ -944,6 +1001,7 @@ final class AppDatabase: Sendable {
         publisher: String? = nil,
         tags: [String]?,
         genreDecision: GenreDecision?,
+        rating: CommunityRating? = nil,
         sourceURL: String = "https://books.google.com"
     ) async throws -> Book {
         try await writer.write { db in
@@ -974,6 +1032,11 @@ final class AppDatabase: Sendable {
                 book.genres = decision.genres
                 book.genreSource = decision.source
                 if !decision.genres.isEmpty { book.googleBooksFields["genres"] = sourceURL }
+            }
+            if let rating {
+                book.googleBooksRating = rating.average
+                book.googleBooksRatingsCount = rating.count
+                book.googleBooksFields["rating"] = sourceURL
             }
             try book.update(db)
             return book

@@ -10,6 +10,7 @@ struct GoogleBooksMetadata: Sendable {
     var categories: [String]
     var language: String?
     var publisher: String? = nil
+    var rating: CommunityRating? = nil
 }
 
 enum GoogleBooksApplyField: String, Identifiable, CaseIterable {
@@ -37,6 +38,7 @@ struct GoogleBooksVolume: Identifiable, Sendable {
     let mainCategory: String?
     let language: String?
     var publisher: String? = nil
+    var rating: CommunityRating? = nil
 }
 
 /// Searches the Google Books API by ISBN first, then title and author.
@@ -126,7 +128,9 @@ actor GoogleBooksClient: GoogleBooksEnriching {
                 categories: info["categories"] as? [String] ?? [],
                 mainCategory: info["mainCategory"] as? String,
                 language: info["language"] as? String,
-                publisher: BookDetailsText.nonempty([info["publisher"] as? String ?? ""]).first
+                publisher: BookDetailsText.nonempty([info["publisher"] as? String ?? ""]).first,
+                rating: Self.communityRating(average: info["averageRating"] as? Double,
+                                             count: (info["ratingsCount"] as? Int) ?? (info["ratingsCount"] as? Double).map(Int.init))
             )
         }
     }
@@ -136,7 +140,7 @@ actor GoogleBooksClient: GoogleBooksEnriching {
         var queryItems = [
             URLQueryItem(name: "q", value: query),
             URLQueryItem(name: "maxResults", value: "5"),
-            URLQueryItem(name: "fields", value: "items(volumeInfo(title,authors,description,pageCount,categories,language,publisher))")
+            URLQueryItem(name: "fields", value: "items(volumeInfo(title,authors,description,pageCount,categories,language,publisher,averageRating,ratingsCount))")
         ]
         if !Secrets.googleBooksAPIKey.isEmpty { queryItems.append(URLQueryItem(name: "key", value: Secrets.googleBooksAPIKey)) }
         components.queryItems = queryItems
@@ -162,10 +166,16 @@ actor GoogleBooksClient: GoogleBooksEnriching {
                 pageCount: info.pageCount.flatMap { $0 > 0 ? $0 : nil },
                 categories: info.categories ?? [],
                 language: info.language,
-                publisher: BookDetailsText.nonempty([info.publisher ?? ""]).first
+                publisher: BookDetailsText.nonempty([info.publisher ?? ""]).first,
+                rating: Self.communityRating(average: info.averageRating, count: info.ratingsCount)
             )
         }
         return nil
+    }
+
+    private static func communityRating(average: Double?, count: Int?) -> CommunityRating? {
+        guard let average, let count, count > 0, average > 0, average <= 5 else { return nil }
+        return CommunityRating(average: average, count: count)
     }
 
     private static func titleMatches(_ returned: String?, expected: String) -> Bool {
@@ -206,4 +216,6 @@ private struct GoogleBooksVolumeInfo: Decodable {
     var language: String?
     var publisher: String?
     var publishedDate: String?
+    var averageRating: Double?
+    var ratingsCount: Int?
 }

@@ -440,6 +440,7 @@ struct BookDetailsScreen: View {
                     .accessibilityLabel("View books by \(book.author)")
                 }
                 personalRatingControl
+                communityRatingLine
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -499,6 +500,24 @@ struct BookDetailsScreen: View {
         .accessibilityLabel("Your Rating")
         .accessibilityValue(book.personalRatingQuarterStars.map { "\(personalRatingNumber($0)) out of 5" } ?? "Not rated")
         .accessibilityIdentifier("personal-rating")
+    }
+
+    /// Community average as one muted line under the personal stars:
+    /// count-weighted across Hardcover, Open Library, and Google Books.
+    /// Single star glyph + count, so it never reads as a second rating
+    /// control. Always shown when any source has a rating, rated or not.
+    @ViewBuilder
+    private var communityRatingLine: some View {
+        if let rating = book.communityRating {
+            let average = rating.average.formatted(.number.precision(.fractionLength(1)))
+            let countLabel = rating.count.formatted(.number.notation(.compactName))
+            Text("\(Image(systemName: "star.fill")) \(average) · \(countLabel) \(rating.count == 1 ? "rating" : "ratings")")
+                .font(.footnote)
+                .foregroundStyle(AppPalette.secondaryText)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Community rating, \(average) out of 5, \(rating.count.formatted()) \(rating.count == 1 ? "rating" : "ratings")")
+                .accessibilityIdentifier("community-rating")
+        }
     }
 
     private var thoughtsCard: some View {
@@ -659,10 +678,6 @@ struct BookDetailsScreen: View {
             }
             if let isbn = book.isbn {
                 metadataCell("ISBN", value: isbn)
-            }
-            if let rating = book.hardcoverRating, let count = book.hardcoverRatingsCount, count > 0 {
-                hardcoverRatingCell(rating, count: count)
-                    .accessibilityIdentifier("hardcover-rating")
             }
         }
         .detailsCard()
@@ -1208,14 +1223,6 @@ private func metadataCell(_ title: String, value: Text) -> some View {
         value.font(.subheadline).textSelection(.enabled)
     }
     .frame(maxWidth: .infinity, alignment: .topLeading)
-}
-
-func hardcoverRatingCell(_ rating: Double, count: Int) -> some View {
-    let average = rating.formatted(.number.precision(.fractionLength(1)))
-    let countLabel = "\(count.formatted()) \(count == 1 ? "rating" : "ratings")"
-    return metadataCell("Hardcover Rating", value: Text("\(average) \(Image(systemName: "star.fill"))/5 · \(countLabel)"))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Hardcover rating, \(average) out of 5, \(countLabel)")
 }
 
 func metadataRow(_ title: String, value: String) -> some View {

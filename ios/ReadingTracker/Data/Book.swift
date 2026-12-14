@@ -46,6 +46,12 @@ struct BookSeries: Codable, Hashable, Sendable {
     var position: Double?
 }
 
+/// One source's community rating: average out of 5 and how many ratings.
+struct CommunityRating: Sendable {
+    var average: Double
+    var count: Int
+}
+
 /// A book in the library. The file itself lives in `BookStorage`.
 struct Book: Codable, Identifiable, Hashable, Sendable, FetchableRecord, PersistableRecord {
     static let databaseTableName = "book"
@@ -91,6 +97,26 @@ struct Book: Codable, Identifiable, Hashable, Sendable, FetchableRecord, Persist
     var hardcoverContentWarnings: [String]? = nil
     var hardcoverRating: Double? = nil
     var hardcoverRatingsCount: Int? = nil
+    var openLibraryRating: Double? = nil
+    var openLibraryRatingsCount: Int? = nil
+    var googleBooksRating: Double? = nil
+    var googleBooksRatingsCount: Int? = nil
+    /// Last time Open Library / Google Books ratings were checked (nil = never).
+    var communityRatingsUpdatedAt: Date? = nil
+    /// Count-weighted average across Hardcover, Open Library, and Google Books.
+    var communityRating: (average: Double, count: Int)? {
+        let parts: [(Double, Int)] = [
+            (hardcoverRating, hardcoverRatingsCount),
+            (openLibraryRating, openLibraryRatingsCount),
+            (googleBooksRating, googleBooksRatingsCount)
+        ].compactMap { average, count in
+            guard let average, let count, count > 0, average > 0 else { return nil }
+            return (average, count)
+        }
+        let total = parts.reduce(0) { $0 + $1.1 }
+        guard total > 0 else { return nil }
+        return (parts.reduce(0) { $0 + $1.0 * Double($1.1) } / Double(total), total)
+    }
     /// Free-form tags, seeded from Google Books categories that don't map to a known genre. User-editable.
     var tags: [String] = []
     var needsHardcoverReadingMetadata: Bool {

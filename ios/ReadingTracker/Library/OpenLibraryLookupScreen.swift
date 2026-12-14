@@ -805,7 +805,11 @@ private struct OpenLibraryReviewScreen: View {
             sourceTitle: "Open Library record",
             sourceURL: URL(string: "https://openlibrary.org\(metadata.editionKey ?? metadata.workKey)")!
         ) { selected in
-            onSave(try await environment.database.enrichBook(id: book.id, metadata: metadata, fields: selected))
+            let saved = try await environment.database.enrichBook(id: book.id, metadata: metadata, fields: selected)
+            let rating = try? await OpenLibraryClient.shared.rating(workKey: metadata.workKey)
+            try? await environment.database.saveOpenLibraryRating(id: book.id, workKey: metadata.workKey,
+                                                                   rating: rating ?? nil)
+            onSave(try await environment.database.book(id: book.id) ?? saved)
         }
     }
 }
@@ -862,6 +866,7 @@ private struct GoogleBooksVolumeReviewScreen: View {
                 publisher: selected.contains(.publisher) ? volume.publisher : nil,
                 tags: selected.contains(.tagsAndGenres) ? tags : nil,
                 genreDecision: selected.contains(.tagsAndGenres) ? decision : nil,
+                rating: volume.rating,
                 sourceURL: "https://books.google.com/books?id=\(volume.id)"
             )
             onSave(saved)
