@@ -1172,6 +1172,9 @@ private struct BookCell: View {
     private var bookAccessibilityLabel: String {
         let name = book.author.isEmpty ? book.title : "\(book.title), by \(book.author)"
         let rating = book.personalRatingQuarterStars.map { "\(personalRatingNumber($0)) out of 5 stars" }
+            ?? (cardFooter == nil ? nil : book.communityRating.map {
+                "Community rating \($0.average.formatted(.number.precision(.fractionLength(1)))) out of 5, \($0.count.formatted()) \($0.count == 1 ? "rating" : "ratings")"
+            })
         let progressLabel = "\(progressPercentage) read"
         let details: [String?]
         switch cardFooter {
@@ -1231,6 +1234,7 @@ private struct BookCell: View {
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(AppPalette.secondaryText)
                 }
+                if !isRated { communityRatingLine }
             }
         }
     }
@@ -1238,6 +1242,7 @@ private struct BookCell: View {
     private func progressFooter(_ progress: BookCardProgress) -> some View {
         VStack(alignment: .leading, spacing: cardRowSpacing) {
             if showsProgressRating && book.personalRatingQuarterStars != nil { ratingStars }
+            if showsProgressRating && book.personalRatingQuarterStars == nil { communityRatingLine }
             progress
         }
     }
@@ -1294,6 +1299,19 @@ private struct BookCell: View {
     private var ratingStars: some View {
         PersonalRatingStars(quarterStars: book.personalRatingQuarterStars ?? 0)
             .font(.system(size: 13))
+    }
+
+    /// Public average in the personal-stars slot while the book is unrated.
+    /// One muted glyph + count, so it never reads as the user's own rating.
+    @ViewBuilder
+    private var communityRatingLine: some View {
+        if let rating = book.communityRating {
+            let average = rating.average.formatted(.number.precision(.fractionLength(1)))
+            let count = rating.count.formatted(.number.notation(.compactName))
+            Text("\(Image(systemName: "star.fill")) \(average) (\(count))")
+                .font(.caption)
+                .foregroundStyle(AppPalette.secondaryText)
+        }
     }
 
     private var progressBadge: some View {

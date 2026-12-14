@@ -8,6 +8,11 @@ struct ReadingTotals: Decodable, FetchableRecord, Sendable {
     let averageFinishSeconds: TimeInterval?
 }
 
+struct AuthorReadingTime: Decodable, FetchableRecord, Sendable {
+    let author: String
+    let seconds: TimeInterval
+}
+
 struct ReadingActivity: Decodable, FetchableRecord, Sendable {
     let totalSeconds: Double
     let sessions: Int
@@ -500,6 +505,28 @@ final class AppDatabase: Sendable {
                 FROM reading
                 """, arguments: [interval?.start.timeIntervalSince1970, interval?.end.timeIntervalSince1970,
                                   interval?.start, interval?.end, status, ReadingStatus.finished])[0]
+        }
+        .values(in: writer)
+    }
+
+    /// Author with the most reading-session time inside the interval, across
+    /// every book regardless of status. Intervals crossing the period edges
+    /// are clipped, matching `observeReadingTotals`.
+    func observeMostTimeAuthor(in interval: DateInterval) -> AsyncValueObservation<AuthorReadingTime?> {
+        ValueObservation.tracking { db in
+            try AuthorReadingTime.fetchOne(db, sql: """
+                SELECT trim(book.author) AS author,
+                       SUM(min(readingInterval.endedAt, ?) - max(readingInterval.startedAt, ?)) AS seconds
+                FROM readingInterval JOIN book ON book.id = readingInterval.bookId
+                WHERE readingInterval.endedAt > readingInterval.startedAt
+                    AND readingInterval.startedAt < ? AND readingInterval.endedAt > ?
+                    AND trim(book.author) <> ''
+                GROUP BY trim(book.author)
+                HAVING seconds > 0
+                ORDER BY seconds DESC, author ASC
+                LIMIT 1
+                """, arguments: [interval.end.timeIntervalSince1970, interval.start.timeIntervalSince1970,
+                                  interval.end.timeIntervalSince1970, interval.start.timeIntervalSince1970])
         }
         .values(in: writer)
     }

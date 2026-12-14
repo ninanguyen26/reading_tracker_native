@@ -78,7 +78,8 @@ struct LibraryStatsView: View {
                     if scope != .tbr && scope != .reading {
                         VStack(alignment: .leading, spacing: 12) {
                             statsHeading("Authors")
-                            StatsAuthorsSection(books: periodBooks, scope: scope, period: period)
+                            StatsAuthorsSection(books: periodBooks, scope: scope, period: period,
+                                               interval: interval, database: database)
                         }
                     }
 
@@ -289,10 +290,15 @@ private struct StatsAuthorsSection: View {
     let books: [Book]
     let scope: StatsBookScope
     let period: StatsPeriod
+    let interval: DateInterval?
+    let database: AppDatabase
+
+    @State private var mostTimeAuthor: AuthorReadingTime?
 
     var body: some View {
         let items = computeItems()
         let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 8), count: 2)
+        Group {
         if items.isEmpty {
             Text("No author data for these books.")
                 .font(.subheadline)
@@ -320,6 +326,20 @@ private struct StatsAuthorsSection: View {
                 }
             }
         }
+        }
+        .task(id: "\(scope.id)-\(interval?.start.timeIntervalSince1970 ?? -1)") {
+            guard scope == .all, let interval else {
+                mostTimeAuthor = nil
+                return
+            }
+            do {
+                for try await author in database.observeMostTimeAuthor(in: interval) {
+                    mostTimeAuthor = author
+                }
+            } catch {
+                if !Task.isCancelled { mostTimeAuthor = nil }
+            }
+        }
     }
 
     private func computeItems() -> [AuthorStatItem] {
@@ -332,7 +352,13 @@ private struct StatsAuthorsSection: View {
             if let i = AuthorStats.lowestRating(books: books, period: period) { items.append(i) }
         case .all:
             let finishedBooks = books.filter { $0.finishedReadingAt != nil }
-            if let i = AuthorStats.mostOwned(books: books) { items.append(i) }
+            if period == .allTime {
+                if let i = AuthorStats.mostOwned(books: books) { items.append(i) }
+            } else if let mostTimeAuthor {
+                items.append(AuthorStatItem(label: "Most time with", author: mostTimeAuthor.author,
+                                            value: readingDurationLabel(mostTimeAuthor.seconds),
+                                            bookCount: 0))
+            }
             if let i = AuthorStats.mostPagesRead(books: books) { items.append(i) }
             if let i = AuthorStats.highestRating(books: finishedBooks, period: period) { items.append(i) }
             if let i = AuthorStats.lowestRating(books: finishedBooks, period: period) { items.append(i) }
@@ -483,8 +509,23 @@ private struct ReadingTotalsCards: View {
     }
 
     @ViewBuilder private func activityCards() -> some View {
-        card("Pages Read", value: pageCountLabel, accessibilityTitle: "Estimated pages read")
+        if scope == .finished {
+            // Finished scope counts completed books, so pages are the sum of
+            // their page counts (physical/manual/imported included), credited
+            // to the period each book was finished in. Session-measured pages
+            // remain in All Books scope.
+            card("Pages Read", value: finishedPageCountLabel)
+        } else {
+            card("Pages Read", value: pageCountLabel, accessibilityTitle: "Estimated pages read")
+        }
         card("Reading Time", value: totals.map { readingDurationLabel($0.readingSeconds) })
+    }
+
+    private var finishedPageCountLabel: String? {
+        if eventBooks.isEmpty { return "0" }
+        let pageCounts = eventBooks.compactMap(\.pageCount)
+        guard !pageCounts.isEmpty else { return nil }
+        return pageCounts.reduce(0, +).formatted()
     }
 
     private var eventBooks: [Book] {

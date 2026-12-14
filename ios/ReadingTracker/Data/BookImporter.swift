@@ -285,7 +285,7 @@ final class BookImporter {
                 let rating = try? await openLibrary.rating(workKey: workKey)
                 try? await database.saveOpenLibraryRating(id: book.id, workKey: workKey, rating: rating ?? nil)
             }
-            if let googleBooks, let metadata = try? await googleBooks.metadata(for: book), let metadata {
+            if let googleBooks, let metadata = try? await googleBooks.metadata(for: book) {
                 try? await database.saveGoogleBooksRating(id: book.id, rating: metadata.rating)
             }
             try? await database.markCommunityRatingsChecked(id: book.id)
