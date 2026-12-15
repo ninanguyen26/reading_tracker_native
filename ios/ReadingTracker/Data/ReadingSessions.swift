@@ -12,6 +12,17 @@ struct ReadingSession: Identifiable, Sendable {
     /// `endedAt` of each underlying interval, to delete legacy sessions
     /// that have no session ID.
     var intervalEnds: [Double]
+    /// The underlying intervals themselves. `startedAt`/`endedAt` span the
+    /// first segment's start to the last segment's end, but `seconds`
+    /// excludes the pauses between segments — edits must rewrite these
+    /// segments, never one interval across the whole span, or pause time
+    /// becomes reading time.
+    var segments: [Segment]
+
+    struct Segment: Sendable {
+        var startedAt: Double
+        var endedAt: Double
+    }
 
     var id: String {
         sessionId ?? "legacy-\(endedAt.timeIntervalSince1970)"
@@ -47,6 +58,7 @@ extension AppDatabase {
                         last.progressAdvanced = (last.progressAdvanced ?? 0) + advanced
                     }
                     last.intervalEnds.append(row.endedAt)
+                    last.segments.append(.init(startedAt: row.startedAt, endedAt: row.endedAt))
                     sessions[sessions.count - 1] = last
                 } else {
                     sessions.append(ReadingSession(
@@ -55,7 +67,8 @@ extension AppDatabase {
                         endedAt: Date(timeIntervalSince1970: row.endedAt),
                         seconds: row.endedAt - row.startedAt,
                         progressAdvanced: row.progressAdvanced,
-                        intervalEnds: [row.endedAt]))
+                        intervalEnds: [row.endedAt],
+                        segments: [.init(startedAt: row.startedAt, endedAt: row.endedAt)]))
                 }
             }
             return sessions.reversed()
@@ -82,8 +95,10 @@ extension AppDatabase {
         }
     }
 
-    /// Rewrites a session as a single interval with corrected start, end, and
-    /// progress. Editing the most recent session moves the book's progression
+    /// Rewrites a session with corrected start, end, and progress, mapping
+    /// each original segment linearly from the old span onto the new one so
+    /// pauses stay pauses (unchanged start/end reproduces the segments
+    /// exactly). Editing the most recent session moves the book's progression
     /// by the change in progress (and syncs finished status); older sessions
     /// affect stats only. Returns the updated book.
     @discardableResult
@@ -95,13 +110,33 @@ extension AppDatabase {
             guard let book = try Book.fetchOne(db, key: bookID) else { return nil }
             let isLatest = try Self.isLatestSession(session, bookID: bookID, db: db)
             try Self.deleteIntervals(of: session, bookID: bookID, db: db)
-            try db.execute(sql: """
-                INSERT OR REPLACE INTO readingInterval
-                    (bookId, startedAt, endedAt, sessionId, progressAdvanced)
-                VALUES (?, ?, ?, ?, ?)
-                """, arguments: [bookID, startedAt.timeIntervalSince1970,
-                                  endedAt.timeIntervalSince1970,
-                                  session.sessionId ?? UUID().uuidString, progressAdvanced])
+            let oldStart = session.startedAt.timeIntervalSince1970
+            let oldSpan = session.endedAt.timeIntervalSince1970 - oldStart
+            let newStart = startedAt.timeIntervalSince1970
+            let newSpan = endedAt.timeIntervalSince1970 - newStart
+            let factor = oldSpan > 0 ? newSpan / oldSpan : 1
+            let mapped = session.segments.map { segment in
+                (start: newStart + (segment.startedAt - oldStart) * factor,
+                 end: newStart + (segment.endedAt - oldStart) * factor)
+            }.filter { $0.end > $0.start }
+            let segments = mapped.isEmpty
+                ? [(start: newStart, end: endedAt.timeIntervalSince1970)] : mapped
+            let totalSeconds = segments.reduce(0) { $0 + $1.end - $1.start }
+            let sessionId = session.sessionId ?? UUID().uuidString
+            for segment in segments {
+                // Progress splits across segments by duration, same as
+                // logPhysicalReadingSession — the full value on each segment
+                // would multiply-count measured pages.
+                let share = progressAdvanced.map {
+                    totalSeconds > 0 ? $0 * (segment.end - segment.start) / totalSeconds : $0
+                }
+                try db.execute(sql: """
+                    INSERT OR REPLACE INTO readingInterval
+                        (bookId, startedAt, endedAt, sessionId, progressAdvanced)
+                    VALUES (?, ?, ?, ?, ?)
+                    """, arguments: [bookID, segment.start, segment.end,
+                                      sessionId, share])
+            }
             if isLatest {
                 let delta = (progressAdvanced ?? 0) - (session.progressAdvanced ?? 0)
                 try Self.applyProgressionDelta(delta, session: session, newEnd: endedAt,

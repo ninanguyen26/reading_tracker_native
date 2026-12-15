@@ -185,6 +185,15 @@ private struct ReadingSessionEditSheet: View {
 
     private var isValid: Bool { endedAt > startedAt && pages >= 0 && percent >= 0 }
 
+    /// Actual reading time, pauses excluded: the session's segments scale
+    /// with the edited span, so duration scales by the same factor. Showing
+    /// the raw span would count pause time as reading time.
+    private var actualSeconds: Double {
+        let oldSpan = session.endedAt.timeIntervalSince(session.startedAt)
+        guard oldSpan > 0 else { return max(0, endedAt.timeIntervalSince(startedAt)) }
+        return max(0, session.seconds * endedAt.timeIntervalSince(startedAt) / oldSpan)
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -192,8 +201,7 @@ private struct ReadingSessionEditSheet: View {
                     DatePicker("Started", selection: $startedAt)
                     DatePicker("Ended", selection: $endedAt)
                     LabeledContent("Duration",
-                                   value: PhysicalReadingSessionScreen.durationLabel(
-                                       max(0, endedAt.timeIntervalSince(startedAt))))
+                                   value: PhysicalReadingSessionScreen.durationLabel(actualSeconds))
                 }
                 if let pageCount = book.pageCount, pageCount > 0 {
                     Section {
