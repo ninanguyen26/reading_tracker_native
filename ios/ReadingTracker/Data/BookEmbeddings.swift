@@ -10,72 +10,77 @@ import NaturalLanguage
 enum BookEmbedding {
     /// Bump when the model or embedded-text recipe changes; stale rows
     /// re-embed on next launch.
-    static let modelVersion = 3
-    /// Cosine floor below which a book is not a mood/theme match. Tunable
-    /// knob: calibrate from real query score distributions. 0.35 cut real
-    /// matches for single mood words ("tense" surfaced 2 books in a
-    /// thriller-heavy library); 0.30 with segment weighting is the retry.
-    static let similarityFloor: Float = 0.30
-    /// Genres/moods count this many times in the sentence average.
-    /// Weighting them 3x (modelVersion 2) hurt: label phrasing swamped
-    /// description prose and cozy/romance topped "tense". Back to 1x;
-    /// the knobs stay for future experiments.
-    static let tagWeight = 1
-    static let warningWeight = 1
+    static let modelVersion = 4
+    /// Cosine floor for a book's BEST segment match. Max-over-segments
+    /// scores run higher than averaged-document scores, so this starts
+    /// above the old 0.30/0.35 averaged floors; calibrate from eval.
+    static let similarityFloor: Float = 0.40
     static let maxResults = 20
     /// Semantic search needs a few characters; shorter queries are
     /// title/author territory.
     static let minimumQueryLength = 3
 
-    /// The text embedded for a book, or nil when it has no description,
-    /// genres, moods, or content warnings to embed.
-    static func sourceText(for book: Book) -> String? {
-        var segments: [String] = []
+    /// Per-segment texts embedded separately; a book's score is its best
+    /// segment match. Averaging everything into one vector diluted the
+    /// premise signal amid marketing copy ("time travel" missed a book
+    /// literally tagged Time Travel). Description is chunked into
+    /// overlapping two-sentence windows.
+    static func segments(for book: Book) -> [(key: String, text: String)] {
+        var segments: [(String, String)] = []
         if let description = book.description?.trimmingCharacters(in: .whitespacesAndNewlines),
            !description.isEmpty {
-            segments.append(description)
+            let sentences = splitSentences(description)
+            if sentences.count <= 2 {
+                segments.append(("description", description))
+            } else {
+                for i in 0..<(sentences.count - 1) {
+                    segments.append(("description\(i)",
+                                     sentences[i] + " " + sentences[i + 1]))
+                }
+            }
         }
         if !book.genres.isEmpty {
-            segments.append("Genres: " + book.genres.map(\.displayName).joined(separator: ", "))
+            segments.append(("genres",
+                             "Genres: " + book.genres.map(\.displayName).joined(separator: ", ")))
         }
         if let moods = book.hardcoverMoods, !moods.isEmpty {
-            segments.append("Moods: " + moods.joined(separator: ", "))
+            segments.append(("moods", "Moods: " + moods.joined(separator: ", ")))
+        }
+        if !book.tags.isEmpty {
+            segments.append(("tags", "Tags: " + book.tags.joined(separator: ", ")))
         }
         if let warnings = book.hardcoverContentWarnings, !warnings.isEmpty {
-            segments.append("Content warnings: " + warnings.joined(separator: ", "))
+            segments.append(("warnings",
+                             "Content warnings: " + warnings.joined(separator: ", ")))
         }
-        return segments.isEmpty ? nil : segments.joined(separator: "\n")
-    }
-
-    /// Source segments with embedding weights: description sentences count
-    /// once each; genre/mood lines count `tagWeight` times, warnings
-    /// `warningWeight` times.
-    static func weightedSegments(for book: Book) -> [(text: String, weight: Int)] {
-        var segments: [(String, Int)] = []
-        if let description = book.description?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !description.isEmpty {
-            segments.append((description, 1))
-        }
-        if !book.genres.isEmpty {
-            segments.append(("Genres: " + book.genres.map(\.displayName).joined(separator: ", "), tagWeight))
-        }
-        if let moods = book.hardcoverMoods, !moods.isEmpty {
-            segments.append(("Moods: " + moods.joined(separator: ", "), tagWeight))
-        }
-        if let warnings = book.hardcoverContentWarnings, !warnings.isEmpty {
-            segments.append(("Content warnings: " + warnings.joined(separator: ", "), warningWeight))
+        if let personal = book.personalMoods, !personal.isEmpty {
+            segments.append(("personalMoods",
+                             "Moods: " + personal.map(\.rawValue).joined(separator: ", ")))
         }
         return segments
     }
 
-    /// Books whose structured tags exactly match a single-word query
+    static func splitSentences(_ text: String) -> [String] {
+        let tokenizer = NLTokenizer(unit: .sentence)
+        tokenizer.string = text
+        var sentences: [String] = []
+        tokenizer.enumerateTokens(in: text.startIndex..<text.endIndex) { range, _ in
+            let sentence = String(text[range]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !sentence.isEmpty { sentences.append(sentence) }
+            return true
+        }
+        return sentences.isEmpty ? [text] : sentences
+    }
+
+    /// Books whose structured tags exactly match the whole query
+    /// (single mood words and multi-word tags like "Time Travel" alike)
     /// (Hardcover moods, genres, user tags, content warnings, personal
     /// moods). Single mood words are where embeddings are weakest and
     /// structured data strongest, so these rank ahead of semantic hits.
     /// Description text is deliberately not exact-matched.
     static func exactTagMatches(query: String, in books: [Book]) -> [Book] {
         let word = query.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !word.isEmpty, !word.contains(" ") else { return [] }
+        guard !word.isEmpty else { return [] }
         return books.filter { book in
             let tags = (book.hardcoverMoods ?? [])
                 + book.genres.flatMap { [$0.displayName, $0.rawValue] }
@@ -112,16 +117,19 @@ enum BookEmbedding {
         return dot / (normA.squareRoot() * normB.squareRoot())
     }
 
-    /// Books ranked by similarity to the query vector, floor and cap
-    /// applied, `excluding` ids (already shown under Title & Author) removed.
+    /// Books ranked by their best segment similarity to the query,
+    /// floor and cap applied, `excluding` ids removed.
     static func rank(queryVector: [Float],
-                     candidates: [(book: Book, vector: [Float])],
+                     candidates: [(book: Book, vectors: [[Float]])],
                      excluding: Set<String> = [],
                      floor: Float = similarityFloor,
                      limit: Int = maxResults) -> [Book] {
         candidates
             .filter { !excluding.contains($0.book.id) }
-            .map { (book: $0.book, score: similarity(queryVector, $0.vector)) }
+            .map { candidate in
+                (book: candidate.book,
+                 score: candidate.vectors.map { similarity(queryVector, $0) }.max() ?? 0)
+            }
             .filter { $0.score >= floor }
             .sorted { $0.score > $1.score }
             .prefix(limit)
@@ -140,31 +148,21 @@ actor SemanticEmbedder {
     /// sentence, average. Nil when no model covers the language or no
     /// sentence embeds.
     func vector(for text: String, language: NLLanguage = .english) -> [Float]? {
-        vector(for: [(text, 1)], language: language)
-    }
-
-    /// Weighted variant: each segment's sentences count `weight` times in
-    /// the average.
-    func vector(for segments: [(text: String, weight: Int)],
-                language: NLLanguage = .english) -> [Float]? {
         guard let model = model(for: language) ?? model(for: .english) else { return nil }
         var sum: [Double] = []
         var count = 0
-        for segment in segments {
-            let text = segment.text
-            let tokenizer = NLTokenizer(unit: .sentence)
-            tokenizer.string = text
-            tokenizer.enumerateTokens(in: text.startIndex..<text.endIndex) { range, _ in
-                let sentence = String(text[range]).trimmingCharacters(in: .whitespacesAndNewlines)
-                if !sentence.isEmpty, let vector = model.vector(for: sentence) {
-                    if sum.isEmpty { sum = [Double](repeating: 0, count: vector.count) }
-                    if vector.count == sum.count {
-                        for i in sum.indices { sum[i] += vector[i] * Double(segment.weight) }
-                        count += segment.weight
-                    }
+        let tokenizer = NLTokenizer(unit: .sentence)
+        tokenizer.string = text
+        tokenizer.enumerateTokens(in: text.startIndex..<text.endIndex) { range, _ in
+            let sentence = String(text[range]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !sentence.isEmpty, let vector = model.vector(for: sentence) {
+                if sum.isEmpty { sum = [Double](repeating: 0, count: vector.count) }
+                if vector.count == sum.count {
+                    for i in sum.indices { sum[i] += vector[i] }
+                    count += 1
                 }
-                return true
             }
+            return true
         }
         guard count > 0 else { return nil }
         let averaged = sum.map { $0 / Double(count) }
@@ -198,69 +196,80 @@ extension Book {
 extension AppDatabase {
     struct BookEmbeddingRow: Decodable, FetchableRecord, Sendable {
         let bookId: String
+        let segment: String
         let vector: Data
         let sourceHash: String
         let modelVersion: Int
     }
 
-    /// All stored embeddings by book id, live-updating as backfill writes.
-    func observeBookEmbeddings() -> AsyncValueObservation<[String: [Float]]> {
+    /// All stored segment embeddings by book id, live-updating as
+    /// backfill writes.
+    func observeBookEmbeddings() -> AsyncValueObservation<[String: [[Float]]]> {
         ValueObservation.tracking { db in
             let rows = try BookEmbeddingRow.fetchAll(db, sql: """
-                SELECT bookId, vector, sourceHash, modelVersion FROM bookEmbedding
-                WHERE modelVersion = ?
+                SELECT bookId, segment, vector, sourceHash, modelVersion
+                FROM bookEmbedding WHERE modelVersion = ?
                 """, arguments: [BookEmbedding.modelVersion])
-            return Dictionary(uniqueKeysWithValues: rows.map {
-                ($0.bookId, BookEmbedding.decode($0.vector))
-            })
+            var byBook: [String: [[Float]]] = [:]
+            for row in rows {
+                byBook[row.bookId, default: []].append(BookEmbedding.decode(row.vector))
+            }
+            return byBook
         }
         .values(in: writer)
     }
 
-    /// Embeds every book whose source text changed (or was never embedded),
-    /// in background batches. Hash comparison makes later enrichment —
-    /// a description or moods arriving after import — re-embed
-    /// automatically, with no hooks in the metadata pipeline.
+    /// Embeds every segment whose text changed (or was never embedded),
+    /// in background batches; deletes rows for segments/books that no
+    /// longer have source text. Hash comparison makes later enrichment
+    /// re-embed automatically.
     func backfillBookEmbeddings() async {
         do {
             let (books, existing) = try await writer.read { db -> ([Book], [String: BookEmbeddingRow]) in
                 let books = try Book.fetchAll(db)
                 let rows = try BookEmbeddingRow.fetchAll(db, sql: """
-                    SELECT bookId, vector, sourceHash, modelVersion FROM bookEmbedding
+                    SELECT bookId, segment, vector, sourceHash, modelVersion
+                    FROM bookEmbedding
                     """)
-                return (books, Dictionary(uniqueKeysWithValues: rows.map { ($0.bookId, $0) }))
+                return (books, Dictionary(uniqueKeysWithValues: rows.map {
+                    ("\($0.bookId)|\($0.segment)", $0)
+                }))
             }
-            var pending: [(book: Book, text: String, hash: String)] = []
-            var staleIds: [String] = []
+            var pending: [(book: Book, key: String, text: String, hash: String)] = []
+            var wanted: Set<String> = []
             for book in books {
-                guard let text = BookEmbedding.sourceText(for: book) else {
-                    if existing[book.id] != nil { staleIds.append(book.id) }
-                    continue
+                for segment in BookEmbedding.segments(for: book) {
+                    let id = "\(book.id)|\(segment.key)"
+                    wanted.insert(id)
+                    let hash = BookEmbedding.sourceHash(of: segment.text)
+                    if let row = existing[id],
+                       row.sourceHash == hash,
+                       row.modelVersion == BookEmbedding.modelVersion {
+                        continue
+                    }
+                    pending.append((book, segment.key, segment.text, hash))
                 }
-                let hash = BookEmbedding.sourceHash(of: text)
-                if let row = existing[book.id],
-                   row.sourceHash == hash,
-                   row.modelVersion == BookEmbedding.modelVersion {
-                    continue
-                }
-                pending.append((book, text, hash))
             }
-            if !staleIds.isEmpty {
+            let stale = existing.values.filter {
+                !wanted.contains("\($0.bookId)|\($0.segment)")
+            }
+            if !stale.isEmpty {
                 try await writer.write { db in
-                    for id in staleIds {
-                        try db.execute(sql: "DELETE FROM bookEmbedding WHERE bookId = ?",
-                                       arguments: [id])
+                    for row in stale {
+                        try db.execute(sql: """
+                            DELETE FROM bookEmbedding WHERE bookId = ? AND segment = ?
+                            """, arguments: [row.bookId, row.segment])
                     }
                 }
             }
             for batchStart in stride(from: 0, to: pending.count, by: 50) {
                 let batch = pending[batchStart..<min(batchStart + 50, pending.count)]
-                var embedded: [(id: String, vector: Data, hash: String)] = []
+                var embedded: [(id: String, segment: String, vector: Data, hash: String)] = []
                 for item in batch {
                     if let vector = await SemanticEmbedder.shared.vector(
-                        for: BookEmbedding.weightedSegments(for: item.book),
-                        language: item.book.embeddingLanguage) {
-                        embedded.append((item.book.id, BookEmbedding.encode(vector), item.hash))
+                        for: item.text, language: item.book.embeddingLanguage) {
+                        embedded.append((item.book.id, item.key,
+                                         BookEmbedding.encode(vector), item.hash))
                     }
                 }
                 if !embedded.isEmpty {
@@ -268,10 +277,10 @@ extension AppDatabase {
                         for row in embedded {
                             try db.execute(sql: """
                                 INSERT OR REPLACE INTO bookEmbedding
-                                    (bookId, vector, sourceHash, modelVersion)
-                                VALUES (?, ?, ?, ?)
-                                """, arguments: [row.id, row.vector, row.hash,
-                                                  BookEmbedding.modelVersion])
+                                    (bookId, segment, vector, sourceHash, modelVersion)
+                                VALUES (?, ?, ?, ?, ?)
+                                """, arguments: [row.id, row.segment, row.vector,
+                                                  row.hash, BookEmbedding.modelVersion])
                         }
                     }
                 }

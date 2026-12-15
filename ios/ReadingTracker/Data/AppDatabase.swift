@@ -315,6 +315,20 @@ final class AppDatabase: Sendable {
                 t.column("modelVersion", .integer).notNull()
             }
         }
+        migrator.registerMigration("v32-book-embedding-segments") { db in
+            // Per-segment vectors replace the averaged document vector;
+            // old rows are invalid under the new recipe, so recreate.
+            try db.drop(table: "bookEmbedding")
+            try db.create(table: "bookEmbedding") { t in
+                t.column("bookId", .text).notNull()
+                    .references("book", onDelete: .cascade)
+                t.column("segment", .text).notNull()
+                t.column("vector", .blob).notNull()
+                t.column("sourceHash", .text).notNull()
+                t.column("modelVersion", .integer).notNull()
+                t.primaryKey(["bookId", "segment"])
+            }
+        }
         return migrator
     }
 

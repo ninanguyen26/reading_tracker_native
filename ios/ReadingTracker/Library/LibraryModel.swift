@@ -36,7 +36,7 @@ final class LibraryModel: ObservableObject {
     /// Semantic ("Mood & Themes") matches for the current query, ranked by
     /// similarity, excluding books already under Title & Author.
     @Published private(set) var moodThemeBooks: [Book] = []
-    private var embeddings: [String: [Float]] = [:]
+    private var embeddings: [String: [[Float]]] = [:]
     private var semanticTask: Task<Void, Never>?
     private var embeddingObservation: Task<Void, Never>?
     @Published var sort: LibrarySort {
@@ -190,7 +190,7 @@ final class LibraryModel: ObservableObject {
             let ranked = BookEmbedding.rank(
                 queryVector: queryVector,
                 candidates: candidates.compactMap { book in
-                    embeddings[book.id].map { (book: book, vector: $0) }
+                    embeddings[book.id].map { (book: book, vectors: $0) }
                 },
                 excluding: excluding)
             self?.moodThemeBooks = exact + ranked.prefix(
