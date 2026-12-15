@@ -31,6 +31,15 @@ final class SemanticSearchTests: XCTestCase {
             """)
     }
 
+    func testWeightedSegmentsWeightTagsAboveDescription() {
+        let segments = BookEmbedding.weightedSegments(for: book(
+            description: "A cozy coffee shop.", genres: [.fantasy],
+            moods: ["tense"], warnings: ["grief"]))
+        XCTAssertEqual(segments.map(\.weight),
+                       [1, BookEmbedding.tagWeight, BookEmbedding.tagWeight,
+                        BookEmbedding.warningWeight])
+    }
+
     func testSourceTextNilWhenNothingToEmbed() {
         XCTAssertNil(BookEmbedding.sourceText(for: book()))
         XCTAssertNil(BookEmbedding.sourceText(for: book(description: "   ")))

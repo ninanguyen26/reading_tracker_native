@@ -10,10 +10,16 @@ import NaturalLanguage
 enum BookEmbedding {
     /// Bump when the model or embedded-text recipe changes; stale rows
     /// re-embed on next launch.
-    static let modelVersion = 1
+    static let modelVersion = 2
     /// Cosine floor below which a book is not a mood/theme match. Tunable
-    /// knob: calibrate from real query score distributions.
-    static let similarityFloor: Float = 0.35
+    /// knob: calibrate from real query score distributions. 0.35 cut real
+    /// matches for single mood words ("tense" surfaced 2 books in a
+    /// thriller-heavy library); 0.30 with segment weighting is the retry.
+    static let similarityFloor: Float = 0.30
+    /// Genres/moods count this many times in the sentence average so a
+    /// Hardcover mood tag pulls harder than one description sentence.
+    static let tagWeight = 3
+    static let warningWeight = 2
     static let maxResults = 20
     /// Semantic search needs a few characters; shorter queries are
     /// title/author territory.
@@ -37,6 +43,27 @@ enum BookEmbedding {
             segments.append("Content warnings: " + warnings.joined(separator: ", "))
         }
         return segments.isEmpty ? nil : segments.joined(separator: "\n")
+    }
+
+    /// Source segments with embedding weights: description sentences count
+    /// once each; genre/mood lines count `tagWeight` times, warnings
+    /// `warningWeight` times.
+    static func weightedSegments(for book: Book) -> [(text: String, weight: Int)] {
+        var segments: [(String, Int)] = []
+        if let description = book.description?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !description.isEmpty {
+            segments.append((description, 1))
+        }
+        if !book.genres.isEmpty {
+            segments.append(("Genres: " + book.genres.map(\.displayName).joined(separator: ", "), tagWeight))
+        }
+        if let moods = book.hardcoverMoods, !moods.isEmpty {
+            segments.append(("Moods: " + moods.joined(separator: ", "), tagWeight))
+        }
+        if let warnings = book.hardcoverContentWarnings, !warnings.isEmpty {
+            segments.append(("Content warnings: " + warnings.joined(separator: ", "), warningWeight))
+        }
+        return segments
     }
 
     static func sourceHash(of text: String) -> String {
@@ -93,21 +120,31 @@ actor SemanticEmbedder {
     /// sentence, average. Nil when no model covers the language or no
     /// sentence embeds.
     func vector(for text: String, language: NLLanguage = .english) -> [Float]? {
+        vector(for: [(text, 1)], language: language)
+    }
+
+    /// Weighted variant: each segment's sentences count `weight` times in
+    /// the average.
+    func vector(for segments: [(text: String, weight: Int)],
+                language: NLLanguage = .english) -> [Float]? {
         guard let model = model(for: language) ?? model(for: .english) else { return nil }
-        let tokenizer = NLTokenizer(unit: .sentence)
-        tokenizer.string = text
         var sum: [Double] = []
         var count = 0
-        tokenizer.enumerateTokens(in: text.startIndex..<text.endIndex) { range, _ in
-            let sentence = String(text[range]).trimmingCharacters(in: .whitespacesAndNewlines)
-            if !sentence.isEmpty, let vector = model.vector(for: sentence) {
-                if sum.isEmpty { sum = [Double](repeating: 0, count: vector.count) }
-                if vector.count == sum.count {
-                    for i in sum.indices { sum[i] += vector[i] }
-                    count += 1
+        for segment in segments {
+            let text = segment.text
+            let tokenizer = NLTokenizer(unit: .sentence)
+            tokenizer.string = text
+            tokenizer.enumerateTokens(in: text.startIndex..<text.endIndex) { range, _ in
+                let sentence = String(text[range]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !sentence.isEmpty, let vector = model.vector(for: sentence) {
+                    if sum.isEmpty { sum = [Double](repeating: 0, count: vector.count) }
+                    if vector.count == sum.count {
+                        for i in sum.indices { sum[i] += vector[i] * Double(segment.weight) }
+                        count += segment.weight
+                    }
                 }
+                return true
             }
-            return true
         }
         guard count > 0 else { return nil }
         let averaged = sum.map { $0 / Double(count) }
@@ -201,7 +238,8 @@ extension AppDatabase {
                 var embedded: [(id: String, vector: Data, hash: String)] = []
                 for item in batch {
                     if let vector = await SemanticEmbedder.shared.vector(
-                        for: item.text, language: item.book.embeddingLanguage) {
+                        for: BookEmbedding.weightedSegments(for: item.book),
+                        language: item.book.embeddingLanguage) {
                         embedded.append((item.book.id, BookEmbedding.encode(vector), item.hash))
                     }
                 }
