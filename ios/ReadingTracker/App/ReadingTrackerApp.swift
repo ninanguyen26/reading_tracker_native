@@ -29,6 +29,7 @@ struct ReadingTrackerApp: App {
                     await environment.retryUnclassifiedGenresIfNeeded()
                     await environment.importer.backfillHardcoverReadingMetadata()
                     await environment.importer.backfillCommunityRatings()
+                    await environment.database.backfillBookEmbeddings()
                 }
                 .task {
                     #if DEBUG

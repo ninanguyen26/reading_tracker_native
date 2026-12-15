@@ -306,6 +306,15 @@ final class AppDatabase: Sendable {
                 $0.add(column: "communityRatingsUpdatedAt", .datetime)
             }
         }
+        migrator.registerMigration("v31-book-embedding") { db in
+            try db.create(table: "bookEmbedding") { t in
+                t.column("bookId", .text).primaryKey()
+                    .references("book", onDelete: .cascade)
+                t.column("vector", .blob).notNull()
+                t.column("sourceHash", .text).notNull()
+                t.column("modelVersion", .integer).notNull()
+            }
+        }
         return migrator
     }
 

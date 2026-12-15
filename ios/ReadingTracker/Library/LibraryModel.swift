@@ -30,15 +30,24 @@ enum LibraryGenreFilter: Hashable {
 final class LibraryModel: ObservableObject {
     @Published private(set) var books: [Book] = []
     @Published private(set) var loaded = false
-    @Published var query = ""
-    @Published var filter: LibraryFilter = .all
-    @Published var genreFilter: LibraryGenreFilter = .all
+    @Published var query = "" { didSet { refreshSemanticSearch() } }
+    @Published var filter: LibraryFilter = .all { didSet { refreshSemanticSearch() } }
+    @Published var genreFilter: LibraryGenreFilter = .all { didSet { refreshSemanticSearch() } }
+    /// Semantic ("Mood & Themes") matches for the current query, ranked by
+    /// similarity, excluding books already under Title & Author.
+    @Published private(set) var moodThemeBooks: [Book] = []
+    private var embeddings: [String: [Float]] = [:]
+    private var semanticTask: Task<Void, Never>?
+    private var embeddingObservation: Task<Void, Never>?
     @Published var sort: LibrarySort {
         didSet { UserDefaults.standard.set(sort.rawValue, forKey: Self.sortKey) }
     }
     @Published private(set) var shelfList = ShelfList()
     @Published private var selectedShelfId: String? {
-        didSet { UserDefaults.standard.set(selectedShelfId, forKey: Self.shelfKey) }
+        didSet {
+            UserDefaults.standard.set(selectedShelfId, forKey: Self.shelfKey)
+            refreshSemanticSearch()
+        }
     }
     @Published private(set) var importing: [String] = []
     @Published private(set) var wishlistSuggestions: [WishlistImportSuggestion] = []
@@ -61,6 +70,7 @@ final class LibraryModel: ObservableObject {
                 for try await books in database.observeBooks() {
                     self?.books = books
                     self?.loaded = true
+                    self?.refreshSemanticSearch()
                 }
             } catch {
                 self?.errorMessage = "Your library couldn’t be loaded. \(error.localizedDescription)"
@@ -74,12 +84,25 @@ final class LibraryModel: ObservableObject {
                 self?.errorMessage = "Your shelves couldn’t be loaded. \(error.localizedDescription)"
             }
         }
+        embeddingObservation = Task { [weak self] in
+            guard let database = self?.environment.database else { return }
+            do {
+                for try await embeddings in database.observeBookEmbeddings() {
+                    self?.embeddings = embeddings
+                    self?.refreshSemanticSearch()
+                }
+            } catch {
+                // Semantic search stays empty; title/author search unaffected.
+            }
+        }
         Task { [weak self] in await self?.environment.importer.recoverMissingCovers() }
     }
 
     deinit {
         observation?.cancel()
         shelfObservation?.cancel()
+        embeddingObservation?.cancel()
+        semanticTask?.cancel()
     }
 
     /// The chosen shelf; a remembered one that no longer exists counts as none.
@@ -115,15 +138,54 @@ final class LibraryModel: ObservableObject {
         return counts
     }
 
-    var visibleBooks: [Book] {
-        let books = booksBeforeGenreFilter
-        let matchingBooks: [Book]
+    /// Shelf + status + genre filters, before any search query. Both
+    /// search sections draw from this set.
+    private var filteredBooks: [Book] {
+        let shelfBooks = booksOnActiveShelf
+        let statusBooks = readingStatusFilter.map { status in
+            shelfBooks.filter { $0.readingStatus == status }
+        } ?? shelfBooks
         switch genreFilter {
-        case .all: matchingBooks = books
-        case .genre(let genre): matchingBooks = books.filter { $0.genres.contains(genre) }
-        case .unclassified: matchingBooks = books.filter { $0.genres.isEmpty }
+        case .all: return statusBooks
+        case .genre(let genre): return statusBooks.filter { $0.genres.contains(genre) }
+        case .unclassified: return statusBooks.filter { $0.genres.isEmpty }
         }
-        return matchingBooks.sorted(by: sort)
+    }
+
+    /// Keyword section: substring title/author matches, in the chosen sort.
+    var titleAuthorBooks: [Book] {
+        filteredBooks.matching(query).sorted(by: sort)
+    }
+
+    var visibleBooks: [Book] {
+        titleAuthorBooks + moodThemeBooks
+    }
+
+    /// Recomputes Mood & Themes for the current query, debounced. Semantic
+    /// ranking ignores the sort menu — relevance is the order.
+    private func refreshSemanticSearch() {
+        semanticTask?.cancel()
+        let query = query.trimmingCharacters(in: .whitespaces)
+        guard query.count >= BookEmbedding.minimumQueryLength else {
+            moodThemeBooks = []
+            return
+        }
+        let candidates = filteredBooks
+        let embeddings = embeddings
+        let excluding = Set(candidates.matching(query).map(\.id))
+        semanticTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled,
+                  let queryVector = await SemanticEmbedder.shared.vector(for: query),
+                  !Task.isCancelled else { return }
+            let ranked = BookEmbedding.rank(
+                queryVector: queryVector,
+                candidates: candidates.compactMap { book in
+                    embeddings[book.id].map { (book: book, vector: $0) }
+                },
+                excluding: excluding)
+            self?.moodThemeBooks = ranked
+        }
     }
 
     func select(_ shelf: Shelf?) {

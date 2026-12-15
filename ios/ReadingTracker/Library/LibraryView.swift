@@ -439,6 +439,33 @@ struct LibraryView: View {
         .padding(.bottom, 24)
     }
 
+    /// Library search results: keyword matches, then semantic mood/theme
+    /// matches. Headers appear only when the semantic section has results;
+    /// otherwise this is the plain library grid.
+    @ViewBuilder private var searchResults: some View {
+        if model.moodThemeBooks.isEmpty {
+            bookResults(model.titleAuthorBooks, allowsSelection: true)
+        } else {
+            if !model.titleAuthorBooks.isEmpty {
+                searchSectionHeader("Title & Author")
+                bookResults(model.titleAuthorBooks, allowsSelection: true)
+            }
+            searchSectionHeader("Mood & Themes")
+            bookResults(model.moodThemeBooks, allowsSelection: true)
+        }
+    }
+
+    private func searchSectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.headline)
+            .foregroundStyle(AppPalette.text)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal)
+            .padding(.top, 16)
+            .padding(.bottom, 8)
+            .accessibilityAddTraits(.isHeader)
+    }
+
     @ViewBuilder private var rootContent: some View {
         switch selectedTab {
         case .library:
@@ -474,7 +501,7 @@ struct LibraryView: View {
                                 .foregroundStyle(AppPalette.secondaryText)
                                 .padding(.top, 40)
                         }
-                        bookResults(model.visibleBooks, allowsSelection: true)
+                        searchResults
                     }
                     .scrollDismissesKeyboard(.interactively)
                     .accessibilityIdentifier("library-scroll")
@@ -642,7 +669,7 @@ struct LibraryView: View {
     private func searchField(query: Binding<String>, focus: FocusState<Bool>.Binding) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("Title or author", text: query)
+            TextField("Title, author, or mood", text: query)
                 .focused(focus)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
