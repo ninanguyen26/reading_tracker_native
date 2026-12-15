@@ -172,19 +172,29 @@ final class LibraryModel: ObservableObject {
         }
         let candidates = filteredBooks
         let embeddings = embeddings
-        let excluding = Set(candidates.matching(query).map(\.id))
+        // Single-word queries also exact-match structured tags (moods,
+        // genres, tags, warnings); those rank ahead of semantic hits.
+        let titleIds = Set(candidates.matching(query).map(\.id))
+        let exact = BookEmbedding.exactTagMatches(query: query, in: candidates)
+            .filter { !titleIds.contains($0.id) }
+            .sorted(by: sort)
+        let excluding = titleIds.union(exact.map(\.id))
         semanticTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 250_000_000)
-            guard !Task.isCancelled,
-                  let queryVector = await SemanticEmbedder.shared.vector(for: query),
-                  !Task.isCancelled else { return }
+            guard !Task.isCancelled else { return }
+            guard let queryVector = await SemanticEmbedder.shared.vector(for: query),
+                  !Task.isCancelled else {
+                self?.moodThemeBooks = exact
+                return
+            }
             let ranked = BookEmbedding.rank(
                 queryVector: queryVector,
                 candidates: candidates.compactMap { book in
                     embeddings[book.id].map { (book: book, vector: $0) }
                 },
                 excluding: excluding)
-            self?.moodThemeBooks = ranked
+            self?.moodThemeBooks = exact + ranked.prefix(
+                max(0, BookEmbedding.maxResults - exact.count))
         }
     }
 

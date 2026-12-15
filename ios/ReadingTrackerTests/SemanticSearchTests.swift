@@ -57,6 +57,18 @@ final class SemanticSearchTests: XCTestCase {
         XCTAssertEqual(BookEmbedding.decode(BookEmbedding.encode(vector)), vector)
     }
 
+    func testExactTagMatchesSingleWordOnly() {
+        let tagged = book(id: "tagged", moods: ["tense", "dark"])
+        let genre = book(id: "genre", genres: [.horror])
+        let described = book(id: "described", description: "A tense standoff.")
+        let books = [tagged, genre, described]
+        XCTAssertEqual(BookEmbedding.exactTagMatches(query: "Tense", in: books).map(\.id),
+                       ["tagged"])
+        XCTAssertEqual(BookEmbedding.exactTagMatches(query: "horror", in: books).map(\.id),
+                       ["genre"])
+        XCTAssertTrue(BookEmbedding.exactTagMatches(query: "tense dark", in: books).isEmpty)
+    }
+
     func testRankOrdersBySimilarityAndAppliesFloor() {
         let close = book(id: "close")
         let far = book(id: "far")

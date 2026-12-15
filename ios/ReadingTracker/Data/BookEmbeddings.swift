@@ -10,16 +10,18 @@ import NaturalLanguage
 enum BookEmbedding {
     /// Bump when the model or embedded-text recipe changes; stale rows
     /// re-embed on next launch.
-    static let modelVersion = 2
+    static let modelVersion = 3
     /// Cosine floor below which a book is not a mood/theme match. Tunable
     /// knob: calibrate from real query score distributions. 0.35 cut real
     /// matches for single mood words ("tense" surfaced 2 books in a
     /// thriller-heavy library); 0.30 with segment weighting is the retry.
     static let similarityFloor: Float = 0.30
-    /// Genres/moods count this many times in the sentence average so a
-    /// Hardcover mood tag pulls harder than one description sentence.
-    static let tagWeight = 3
-    static let warningWeight = 2
+    /// Genres/moods count this many times in the sentence average.
+    /// Weighting them 3x (modelVersion 2) hurt: label phrasing swamped
+    /// description prose and cozy/romance topped "tense". Back to 1x;
+    /// the knobs stay for future experiments.
+    static let tagWeight = 1
+    static let warningWeight = 1
     static let maxResults = 20
     /// Semantic search needs a few characters; shorter queries are
     /// title/author territory.
@@ -64,6 +66,24 @@ enum BookEmbedding {
             segments.append(("Content warnings: " + warnings.joined(separator: ", "), warningWeight))
         }
         return segments
+    }
+
+    /// Books whose structured tags exactly match a single-word query
+    /// (Hardcover moods, genres, user tags, content warnings, personal
+    /// moods). Single mood words are where embeddings are weakest and
+    /// structured data strongest, so these rank ahead of semantic hits.
+    /// Description text is deliberately not exact-matched.
+    static func exactTagMatches(query: String, in books: [Book]) -> [Book] {
+        let word = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !word.isEmpty, !word.contains(" ") else { return [] }
+        return books.filter { book in
+            let tags = (book.hardcoverMoods ?? [])
+                + book.genres.flatMap { [$0.displayName, $0.rawValue] }
+                + book.tags
+                + (book.hardcoverContentWarnings ?? [])
+                + (book.personalMoods ?? []).map(\.rawValue)
+            return tags.contains { $0.lowercased() == word }
+        }
     }
 
     static func sourceHash(of text: String) -> String {
