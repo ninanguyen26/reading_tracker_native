@@ -47,7 +47,7 @@ enum BookGenre: String, Codable, CaseIterable, Identifiable, Hashable, Sendable,
         case .adventure: "Fiction driven by physical journeys, action, exploration, or physical obstacles."
         case .biography: "Factual life story of a real person, written by themselves or another person."
         case .memoir: "First-person factual account of a focused period, theme, or set of life experiences."
-        case .selfHelp: "Practical guidance for habits, productivity, mental health, relationships, or personal development."
+        case .selfHelp: "Practical guidance for personal life: habits, mindset, mental health, relationships, or personal development. Not textbooks or professional and technical skill-building."
         case .history: "Factual accounts or analysis of past events, eras, or civilizations."
         case .business: "Business, entrepreneurship, corporate strategy, finance, investing, or economics."
         case .science: "Nonfiction explaining science, nature, scientific discoveries, or technology."
@@ -180,6 +180,8 @@ enum SubjectGenreMapping {
 struct GenreModelChoice: Sendable {
     var label: String
     var quote: String
+    /// How central the genre is to the book, 0.0-1.0.
+    var confidence: Double = 1.0
 }
 struct GenreModelAnswer: Sendable {
     var certain: Bool
@@ -200,7 +202,13 @@ actor BookGenreClassifier {
     func classify(_ input: GenreInput) async -> GenreDecision? {
         if let mapped = SubjectGenreMapping.classifyHardcover(input.hardcoverTags) { return mapped }
         if let mapped = SubjectGenreMapping.classify(input.subjects) { return mapped }
-        guard input.hasModelEvidence else { return nil }
+        guard input.hasModelEvidence else {
+            #if DEBUG
+            NSLog("GENRE_MODEL skipped title=%@ reason=insufficient-evidence subjects=%d synopsisChars=%d",
+                  input.title, input.subjects.count, input.synopsis.count)
+            #endif
+            return nil
+        }
         let preceding = pending
         let predictor = model
         let job = UUID()
@@ -217,15 +225,50 @@ actor BookGenreClassifier {
         return Self.validated(answer, input: input)
     }
 
+    /// Choices scoring below this are dropped. Calibrate from GENRE_MODEL logs.
+    static let confidenceCutoff = 0.75
+
+    /// A quote matches if the whole quote, or any long sentence fragment of
+    /// it, appears in the evidence. Models splice non-adjacent fragments.
+    static func quoteMatches(_ quote: String, evidence: String) -> Bool {
+        let normalizedEvidence = SubjectGenreMapping.normalize(evidence)
+        if normalizedEvidence.contains(SubjectGenreMapping.normalize(quote)) { return true }
+        return quote.components(separatedBy: CharacterSet(charactersIn: ".!?;"))
+            .map(SubjectGenreMapping.normalize)
+            .contains { $0.count >= 30 && normalizedEvidence.contains($0) }
+    }
+
     static func validated(_ answer: GenreModelAnswer?, input: GenreInput) -> GenreDecision? {
-        guard let answer, answer.certain, (1...3).contains(answer.choices.count) else { return nil }
+        guard let answer else { return nil }
+        guard answer.certain, (1...3).contains(answer.choices.count) else {
+            #if DEBUG
+            NSLog("GENRE_MODEL rejected title=%@ reason=uncertain-or-count certain=%@ choices=%d",
+                  input.title, String(answer.certain), answer.choices.count)
+            #endif
+            return nil
+        }
         var genres: [BookGenre] = []
         for choice in answer.choices {
+            if choice.confidence < confidenceCutoff {
+                #if DEBUG
+                NSLog("GENRE_MODEL dropped title=%@ label=%@ confidence=%.2f cutoff=%.2f",
+                      input.title, choice.label, choice.confidence, confidenceCutoff)
+                #endif
+                continue
+            }
+            if let genre = BookGenre(rawValue: choice.label), genres.contains(genre) { continue }
             let quote = choice.quote.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let genre = BookGenre(rawValue: choice.label), !genres.contains(genre),
-                  quote.count >= 12, input.evidence.contains(quote) else { return nil }
+            guard let genre = BookGenre(rawValue: choice.label),
+                  quote.count >= 12, quoteMatches(quote, evidence: input.evidence) else {
+                #if DEBUG
+                NSLog("GENRE_MODEL dropped title=%@ reason=quote label=%@ quote=%@",
+                      input.title, choice.label, quote)
+                #endif
+                continue
+            }
             genres.append(genre)
         }
+        guard !genres.isEmpty else { return nil }
         return GenreDecision(genres: BookGenre.allCases.filter(genres.contains), source: "onDevice")
     }
 

@@ -70,7 +70,9 @@ final class SemanticSearchTests: XCTestCase {
         let far = book(id: "far")
         let ranked = BookEmbedding.rank(
             queryVector: [1, 0],
-            candidates: [(far, [[0, 1]]), (close, [[0, 1], [0.9, 0.1]])],
+            candidates: [(far, [.init(segment: "a", vector: [0, 1])]),
+                         (close, [.init(segment: "a", vector: [0, 1]),
+                                  .init(segment: "b", vector: [0.9, 0.1])])],
             floor: 0.35)
         XCTAssertEqual(ranked.map(\.id), ["close"])
     }
@@ -80,15 +82,28 @@ final class SemanticSearchTests: XCTestCase {
         let other = book(id: "other")
         let ranked = BookEmbedding.rank(
             queryVector: [1, 0],
-            candidates: [(shown, [[1, 0]]), (other, [[0.8, 0.2]])],
+            candidates: [(shown, [.init(segment: "a", vector: [1, 0])]),
+                         (other, [.init(segment: "a", vector: [0.8, 0.2])])],
             excluding: ["shown"],
             floor: 0.35)
         XCTAssertEqual(ranked.map(\.id), ["other"])
     }
 
+    func testRankRelativeCutoffDropsCliffTail() {
+        let top = book(id: "top")
+        let tail = book(id: "tail")
+        let ranked = BookEmbedding.rank(
+            queryVector: [1, 0],
+            candidates: [(top, [.init(segment: "a", vector: [1, 0])]),
+                         (tail, [.init(segment: "a", vector: [0.8, 0.6])])],
+            floor: 0.35)
+        XCTAssertEqual(ranked.map(\.id), ["top"])
+    }
+
     func testRankCapsResults() {
         let candidates = (0..<30).map {
-            (book: book(id: "\($0)"), vectors: [[Float(1), Float(0)]])
+            (book: book(id: "\($0)"),
+             vectors: [.init(segment: "a", vector: [Float(1), Float(0)])])
         }
         let ranked = BookEmbedding.rank(queryVector: [1, 0], candidates: candidates,
                                         floor: 0.35, limit: 20)

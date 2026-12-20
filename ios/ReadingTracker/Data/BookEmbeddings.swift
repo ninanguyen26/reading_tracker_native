@@ -11,10 +11,15 @@ enum BookEmbedding {
     /// Bump when the model or embedded-text recipe changes; stale rows
     /// re-embed on next launch.
     static let modelVersion = 4
-    /// Cosine floor for a book's BEST segment match. Max-over-segments
-    /// scores run higher than averaged-document scores, so this starts
-    /// above the old 0.30/0.35 averaged floors; calibrate from eval.
-    static let similarityFloor: Float = 0.40
+    /// Cosine floor for a book's BEST segment match, calibrated
+    /// 2026-12-15 from score-debug eval: negatives topped at 0.507
+    /// (underwater basket weaving), 0.502 (gibberish), 0.472 (quantum
+    /// tax accounting); grief real matches ran 0.568-0.521.
+    static let similarityFloor: Float = 0.52
+    /// Drop semantic hits below this fraction of the top semantic score.
+    /// Absent-topic queries show one outlier segment then a cliff
+    /// (0.507 -> 0.408); real queries decay gradually.
+    static let relativeCutoff: Float = 0.85
     static let maxResults = 20
     /// Semantic search needs a few characters; shorter queries are
     /// title/author territory.
@@ -117,21 +122,43 @@ enum BookEmbedding {
         return dot / (normA.squareRoot() * normB.squareRoot())
     }
 
-    /// Books ranked by their best segment similarity to the query,
-    /// floor and cap applied, `excluding` ids removed.
-    static func rank(queryVector: [Float],
-                     candidates: [(book: Book, vectors: [[Float]])],
-                     excluding: Set<String> = [],
-                     floor: Float = similarityFloor,
-                     limit: Int = maxResults) -> [Book] {
+    struct SegmentVector: Sendable {
+        let segment: String
+        let vector: [Float]
+    }
+
+    /// Every candidate scored by its best segment, best first, with the
+    /// winning segment named (score-debug calibration).
+    static func scored(queryVector: [Float],
+                       candidates: [(book: Book, vectors: [SegmentVector])],
+                       excluding: Set<String> = [])
+        -> [(book: Book, score: Float, segment: String)] {
         candidates
             .filter { !excluding.contains($0.book.id) }
             .map { candidate in
-                (book: candidate.book,
-                 score: candidate.vectors.map { similarity(queryVector, $0) }.max() ?? 0)
+                let best = candidate.vectors
+                    .map { (segment: $0.segment,
+                            score: similarity(queryVector, $0.vector)) }
+                    .max { $0.score < $1.score }
+                return (book: candidate.book,
+                        score: best?.score ?? 0,
+                        segment: best?.segment ?? "-")
             }
-            .filter { $0.score >= floor }
             .sorted { $0.score > $1.score }
+    }
+
+    /// Books ranked by their best segment similarity to the query,
+    /// floor and cap applied, `excluding` ids removed.
+    static func rank(queryVector: [Float],
+                     candidates: [(book: Book, vectors: [SegmentVector])],
+                     excluding: Set<String> = [],
+                     floor: Float = similarityFloor,
+                     limit: Int = maxResults) -> [Book] {
+        let all = scored(queryVector: queryVector, candidates: candidates,
+                         excluding: excluding)
+        let threshold = max(floor, (all.first?.score ?? 0) * relativeCutoff)
+        return all
+            .filter { $0.score >= threshold }
             .prefix(limit)
             .map(\.book)
     }
@@ -204,15 +231,18 @@ extension AppDatabase {
 
     /// All stored segment embeddings by book id, live-updating as
     /// backfill writes.
-    func observeBookEmbeddings() -> AsyncValueObservation<[String: [[Float]]]> {
+    func observeBookEmbeddings() -> AsyncValueObservation<[String: [BookEmbedding.SegmentVector]]> {
         ValueObservation.tracking { db in
             let rows = try BookEmbeddingRow.fetchAll(db, sql: """
                 SELECT bookId, segment, vector, sourceHash, modelVersion
                 FROM bookEmbedding WHERE modelVersion = ?
                 """, arguments: [BookEmbedding.modelVersion])
-            var byBook: [String: [[Float]]] = [:]
+            var byBook: [String: [BookEmbedding.SegmentVector]] = [:]
             for row in rows {
-                byBook[row.bookId, default: []].append(BookEmbedding.decode(row.vector))
+                byBook[row.bookId, default: []].append(
+                    BookEmbedding.SegmentVector(
+                        segment: row.segment,
+                        vector: BookEmbedding.decode(row.vector)))
             }
             return byBook
         }

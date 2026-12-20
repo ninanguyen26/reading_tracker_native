@@ -15,7 +15,7 @@ final class AppEnvironment: ObservableObject {
     }
 
     func retryUnclassifiedGenresIfNeeded() async {
-        let key = "hardcover-genre-reclassification-v1"
+        let key = "hardcover-genre-reclassification-v2" // v2: retry after genre-model diagnostics (2026-12-16)
         guard !retryingGenres, !UserDefaults.standard.bool(forKey: key) else { return }
         retryingGenres = true
         defer { retryingGenres = false }

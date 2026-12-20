@@ -442,8 +442,18 @@ struct LibraryView: View {
     /// Library search results: keyword matches, then semantic mood/theme
     /// matches. Headers appear only when the semantic section has results;
     /// otherwise this is the plain library grid.
+    /// Debug scores keep the section alive in DEBUG builds only; in
+    /// release the header must not outlive the compiled-out debug text.
+    private var showsMoodThemeSection: Bool {
+        #if DEBUG
+        !model.moodThemeBooks.isEmpty || !model.moodThemeDebug.isEmpty
+        #else
+        !model.moodThemeBooks.isEmpty
+        #endif
+    }
+
     @ViewBuilder private var searchResults: some View {
-        if model.moodThemeBooks.isEmpty {
+        if !showsMoodThemeSection {
             bookResults(model.titleAuthorBooks, allowsSelection: true)
         } else {
             if !model.titleAuthorBooks.isEmpty {
@@ -451,6 +461,16 @@ struct LibraryView: View {
                 bookResults(model.titleAuthorBooks, allowsSelection: true)
             }
             searchSectionHeader("Mood & Themes")
+            #if DEBUG
+            if !model.moodThemeDebug.isEmpty {
+                Text(model.moodThemeDebug.joined(separator: "\n"))
+                    .font(.caption.monospaced())
+                    .foregroundStyle(AppPalette.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal)
+                    .padding(.bottom, 8)
+            }
+            #endif
             bookResults(model.moodThemeBooks, allowsSelection: true)
         }
     }
