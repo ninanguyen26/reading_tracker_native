@@ -37,8 +37,6 @@ final class LibraryModel: ObservableObject {
     /// similarity, excluding books already under Title & Author.
     @Published private(set) var moodThemeBooks: [Book] = []
     private var embeddings: [String: [BookEmbedding.SegmentVector]] = [:]
-    /// DEBUG score calibration: top semantic scores with winning segment.
-    @Published private(set) var moodThemeDebug: [String] = []
     private var semanticTask: Task<Void, Never>?
     private var embeddingObservation: Task<Void, Never>?
     @Published var sort: LibrarySort {
@@ -170,7 +168,6 @@ final class LibraryModel: ObservableObject {
         let query = query.trimmingCharacters(in: .whitespaces)
         guard query.count >= BookEmbedding.minimumQueryLength else {
             moodThemeBooks = []
-            moodThemeDebug = []
             return
         }
         let candidates = filteredBooks
@@ -189,9 +186,6 @@ final class LibraryModel: ObservableObject {
                 self?.moodThemeBooks = exact
                 return
             }
-            // Debug scores include exact-tag books (marked [exact], with
-            // rank) so semantic quality for tagged books stays measurable
-            // instead of masked by the exact-tag guarantee.
             let scored = BookEmbedding.scored(
                 queryVector: queryVector,
                 candidates: candidates.compactMap { book in
@@ -199,19 +193,6 @@ final class LibraryModel: ObservableObject {
                 },
                 excluding: titleIds)
             let exactIds = Set(exact.map(\.id))
-            var debug = scored.prefix(10).enumerated().map { index, entry in
-                String(format: "#%d %.3f %@%@ — %@", index + 1, entry.score,
-                       entry.segment,
-                       exactIds.contains(entry.book.id) ? " [exact]" : "",
-                       entry.book.title)
-            }
-            for (index, entry) in scored.enumerated()
-            where index >= 10 && exactIds.contains(entry.book.id) {
-                debug.append(String(format: "#%d %.3f %@ [exact] — %@",
-                                    index + 1, entry.score, entry.segment,
-                                    entry.book.title))
-            }
-            self?.moodThemeDebug = debug
             let semantic = scored.filter { !exactIds.contains($0.book.id) }
             let threshold = max(BookEmbedding.similarityFloor,
                                 (semantic.first?.score ?? 0)

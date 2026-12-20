@@ -3,7 +3,12 @@ import SwiftUI
 enum AppTab: String, CaseIterable {
     case home, library, stats, settings
 
-    var title: String { rawValue.capitalized }
+    var title: String {
+        switch self {
+        case .library: "Books"
+        default: rawValue.capitalized
+        }
+    }
     var symbol: String {
         switch self {
         case .home: "house"

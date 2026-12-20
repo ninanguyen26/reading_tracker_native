@@ -100,16 +100,18 @@ struct LibraryView: View {
             .background(AppPalette.background)
             .foregroundStyle(AppPalette.text)
             .toolbarBackground(AppPalette.background, for: .navigationBar)
+            // No header on Books/Stats — the tab label already says it.
+            // The bar only appears for Settings, or while selecting books.
             .navigationTitle(selecting ? "\(selectedBooks.count) Selected" : selectedTab.title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar(selectedTab == .home ? .hidden : .visible, for: .navigationBar)
+            .toolbar(selectedTab == .settings || selecting ? .visible : .hidden, for: .navigationBar)
             .toolbar {
-                if selectedTab == .library && model.filter != .wishlist && !model.books.isEmpty {
+                if selecting {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button(selecting ? "Done" : "Select") {
+                        Button("Done") {
                             searchFocused = false
                             selectedBookIds = []
-                            selecting.toggle()
+                            selecting = false
                         }
                     }
                 }
@@ -442,14 +444,8 @@ struct LibraryView: View {
     /// Library search results: keyword matches, then semantic mood/theme
     /// matches. Headers appear only when the semantic section has results;
     /// otherwise this is the plain library grid.
-    /// Debug scores keep the section alive in DEBUG builds only; in
-    /// release the header must not outlive the compiled-out debug text.
     private var showsMoodThemeSection: Bool {
-        #if DEBUG
-        !model.moodThemeBooks.isEmpty || !model.moodThemeDebug.isEmpty
-        #else
         !model.moodThemeBooks.isEmpty
-        #endif
     }
 
     @ViewBuilder private var searchResults: some View {
@@ -461,16 +457,6 @@ struct LibraryView: View {
                 bookResults(model.titleAuthorBooks, allowsSelection: true)
             }
             searchSectionHeader("Mood & Themes")
-            #if DEBUG
-            if !model.moodThemeDebug.isEmpty {
-                Text(model.moodThemeDebug.joined(separator: "\n"))
-                    .font(.caption.monospaced())
-                    .foregroundStyle(AppPalette.secondaryText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal)
-                    .padding(.bottom, 8)
-            }
-            #endif
             bookResults(model.moodThemeBooks, allowsSelection: true)
         }
     }
@@ -491,35 +477,31 @@ struct LibraryView: View {
         case .library:
             VStack(spacing: 0) {
                 librarySearch
+                statusBar
                 if model.filter == .wishlist {
                     importStatus
                     WishlistView(query: model.query, sort: model.sort)
                 } else if model.loaded && model.books.isEmpty {
                     EmptyLibraryView { showingImporter = true }
                 } else {
-                    shelfBar
+                    if !model.shelfList.shelves.isEmpty {
+                        shelfBar
+                    }
                     ScrollView {
                         importStatus
                         if model.activeShelf != nil && model.booksOnActiveShelf.isEmpty {
-                            Text(layout == .card
-                                 ? "No books on this shelf yet. Use a book’s three-dot menu to add it."
-                                 : "No books on this shelf yet. Touch and hold a book to add it.")
-                                .foregroundStyle(AppPalette.secondaryText)
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal)
-                                .padding(.top, 40)
+                            emptyFilteredState(
+                                layout == .card
+                                    ? "No books on this shelf yet. Use a book’s three-dot menu to add it."
+                                    : "No books on this shelf yet. Touch and hold a book to add it.",
+                                actionTitle: "Show All Books"
+                            ) { model.select(nil) }
                         } else if model.genreFilter != .all && model.visibleBooks.isEmpty {
-                            Text("No books match this genre filter.")
-                                .foregroundStyle(AppPalette.secondaryText)
-                                .padding(.top, 40)
+                            emptyFilteredState("No books match this genre filter.") { clearFilters() }
                         } else if !model.query.isEmpty && model.visibleBooks.isEmpty {
-                            Text("No books match “\(model.query)”.")
-                                .foregroundStyle(AppPalette.secondaryText)
-                                .padding(.top, 40)
+                            emptyFilteredState("No books match “\(model.query)”.") { clearFilters() }
                         } else if let status = model.readingStatusFilter, model.visibleBooks.isEmpty {
-                            Text("No books with the \(status.label) status.")
-                                .foregroundStyle(AppPalette.secondaryText)
-                                .padding(.top, 40)
+                            emptyFilteredState("No books with the \(status.label) status.") { clearFilters() }
                         }
                         searchResults
                     }
@@ -534,6 +516,36 @@ struct LibraryView: View {
         case .settings:
             AppSettingsView()
         }
+    }
+
+    /// Filtered empty state with a one-tap way back to the full list.
+    private func emptyFilteredState(_ message: String, actionTitle: String = "Clear Filters", action: @escaping () -> Void) -> some View {
+        VStack(spacing: 14) {
+            Text(message)
+                .foregroundStyle(AppPalette.secondaryText)
+                .multilineTextAlignment(.center)
+            Button(actionTitle, action: action)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(AppPalette.onAccent)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 38)
+                .background(AppPalette.accent, in: Capsule())
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("clear-filters")
+        }
+        .padding(.horizontal)
+        .padding(.top, 40)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// Resets every active constraint — search, status, genre, shelf —
+    /// since any combination of them can produce the empty state.
+    private func clearFilters() {
+        searchFocused = false
+        model.query = ""
+        model.filter = .all
+        model.genreFilter = .all
+        model.select(nil)
     }
 
     private var homeContent: some View {
@@ -567,7 +579,7 @@ struct LibraryView: View {
                                 Text("Nothing in progress")
                                     .font(.system(.title2, design: .serif).weight(.semibold))
                                     .accessibilityAddTraits(.isHeader)
-                                Button("Browse Library") { selectedTab = .library }
+                                Button("Browse Books") { selectedTab = .library }
                                     .buttonStyle(AppPrimaryButtonStyle())
                             }
                         }
@@ -642,46 +654,103 @@ struct LibraryView: View {
         .accessibilityIdentifier("continue-reading-scroll")
     }
 
-    private var filterMenu: some View {
-        Menu {
-            filterOption(.all)
-            ForEach(ReadingStatus.allCases) { status in
-                filterOption(.status(status))
+    /// Sort and layout behind one button; status lives in the chip row
+    /// under search, so this menu stays short.
+    private func controlsMenu(isWishlist: Bool, disabled: Bool) -> some View {
+        let sortOptions = LibrarySort.allCases.filter { !isWishlist || ($0 != .recent && $0 != .rating) }
+        let sortSelection = Binding(
+            get: { sortOptions.contains(model.sort) ? model.sort : .added },
+            set: { model.sort = $0 }
+        )
+        return Menu {
+            Section("Sort By") {
+                Picker("Sort By", selection: sortSelection) {
+                    ForEach(sortOptions) { sort in
+                        Text(isWishlist && sort == .added ? "Recently Saved" : sort.label).tag(sort)
+                    }
+                }
             }
-            Divider()
-            filterOption(.wishlist)
+            if !isWishlist {
+                Section("Layout") {
+                    ForEach(LibraryLayout.allCases, id: \.self) { option in
+                        Button {
+                            layout = option
+                        } label: {
+                            if layout == option {
+                                Label(option.rawValue, systemImage: "checkmark")
+                            } else {
+                                Text(option.rawValue)
+                            }
+                        }
+                        .accessibilityAddTraits(layout == option ? .isSelected : [])
+                    }
+                }
+            }
         } label: {
-            Image(systemName: "line.3.horizontal.decrease")
+            Image(systemName: "arrow.up.arrow.down")
                 .font(.title3)
                 .frame(width: 48, height: 48)
-                .foregroundStyle(model.filter == .all ? Color.primary : AppPalette.accent)
+                .foregroundStyle(.primary)
                 .modifier(LibraryControlSurface())
         }
         .menuOrder(.fixed)
-        .accessibilityLabel("Filter books")
-        .accessibilityValue(model.filter.label)
+        .accessibilityLabel("Sort and layout")
+        .disabled(disabled)
     }
 
-    private func filterOption(_ filter: LibraryFilter) -> some View {
-        Button {
+    /// Status filter as visible chips under search — the primary way to
+    /// slice the list, so it isn't buried in a menu.
+    private var statusBar: some View {
+        HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    statusChip("All", filter: .all)
+                    statusChip(ReadingStatus.reading.label, filter: .status(.reading))
+                    statusChip(ReadingStatus.finished.label, filter: .status(.finished))
+                    statusChip(ReadingStatus.tbr.label, filter: .status(.tbr))
+                    statusChip(ReadingStatus.dnf.label, filter: .status(.dnf))
+                    statusChip("Wishlist", filter: .wishlist)
+                }
+                .padding(.leading)
+                .padding(.vertical, 1)
+            }
+            if model.filter != .wishlist {
+                Rectangle()
+                    .fill(AppPalette.border)
+                    .frame(width: 1, height: 17)
+                    .accessibilityHidden(true)
+                genreMenu
+                    .padding(.trailing)
+            }
+        }
+        .padding(.bottom, 10)
+    }
+
+    private func statusChip(_ title: String, filter: LibraryFilter) -> some View {
+        let selected = model.filter == filter
+        return Button {
             searchFocused = false
             if filter == .wishlist && selecting { endSelecting() }
             model.filter = filter
         } label: {
-            if model.filter == filter {
-                Label(filter.label, systemImage: "checkmark")
-            } else {
-                Text(filter.label)
-            }
+            Text(title)
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(selected ? AppPalette.onAccent : AppPalette.text)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 34)
+                .background(selected ? AppPalette.accent : AppPalette.surface, in: Capsule())
+                .overlay(Capsule().strokeBorder(selected ? Color.clear : AppPalette.border))
         }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier("status-\(title.lowercased())")
     }
 
     private var librarySearch: some View {
         HStack(spacing: 12) {
             searchField(query: $model.query, focus: $searchFocused)
-            filterMenu
             let isWishlist = model.filter == .wishlist
-            sortMenu(isWishlist: isWishlist, disabled: !isWishlist && model.books.isEmpty)
+            controlsMenu(isWishlist: isWishlist, disabled: !isWishlist && model.books.isEmpty)
         }
         .modifier(LibrarySearchRowSpacing())
     }
@@ -708,6 +777,8 @@ struct LibraryView: View {
         .modifier(LibraryControlSurface())
     }
 
+    /// Sort/layout menu for author/genre/tag lists, where the status
+    /// filter doesn't apply.
     private func sortMenu(isWishlist: Bool, disabled: Bool) -> some View {
         let sortOptions = LibrarySort.allCases.filter { !isWishlist || ($0 != .recent && $0 != .rating) }
         let sortSelection = Binding(
@@ -794,15 +865,10 @@ struct LibraryView: View {
         }
     }
 
-    /// Filters the library by genre and shelf, with ways to manage shelves.
+    /// Shelf chips, shown only once a shelf exists. Creating the first
+    /// shelf happens from a book's menu or the selection bar.
     private var shelfBar: some View {
         HStack(spacing: 8) {
-            genreMenu
-                .padding(.leading)
-            Rectangle()
-                .fill(AppPalette.border)
-                .frame(width: 1, height: 17)
-                .accessibilityHidden(true)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     shelfChip("All Books", count: model.books.count, id: "all", selected: model.activeShelf == nil) {
@@ -823,7 +889,7 @@ struct LibraryView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                .padding(.trailing)
+                .padding(.horizontal)
                 .padding(.vertical, 1)
             }
             if let shelf = model.activeShelf {
@@ -1062,6 +1128,15 @@ struct LibraryView: View {
         if includesDetails {
             Button { showDetails(for: book) } label: {
                 Label("Book Details", systemImage: "info.circle")
+            }
+        }
+        if !selecting {
+            Button {
+                searchFocused = false
+                selectedBookIds = [book.id]
+                selecting = true
+            } label: {
+                Label("Select", systemImage: "checkmark.circle")
             }
         }
         Menu {
@@ -1527,7 +1602,7 @@ struct DuplicateImportReview: View {
         VStack(spacing: 20) {
             BookCoverView(book: suggestion.existingBook, coverURL: coverURL, showsPlaceholderTitle: false)
                 .frame(width: 72)
-            Text("Already in Your Library")
+            Text("Already in Your Books")
                 .font(.system(.title3, design: .serif).weight(.semibold))
                 .multilineTextAlignment(.center)
             if let error {
