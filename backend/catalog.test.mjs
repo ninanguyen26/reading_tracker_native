@@ -345,7 +345,7 @@ test('reject arbitrary GraphQL, invalid ISBNs, oversized fields, and insufficien
     assert.throws(()=>validateInput(value),e=>e.status===400);
 });
 test('health does not call Hardcover; public HTTP lookup returns sanitized metadata without auth',async()=>{
-  const {catalog,requests}=setup(()=>result({books:[book]}));
+  const {catalog,requests}=setup(({query})=>query.includes('SearchBooks')?result({search:{results:{hits:[{document:{id:'42',title:book.title,author_names:['Test Author'],description:book.description,rating:4.24,ratings_count:1283,pages:320,release_year:2020,isbns:['9781250301697']}}]}}}):result({books:[book]}));
   const server=createServer(catalog);
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const url=`http://127.0.0.1:${server.address().port}`;

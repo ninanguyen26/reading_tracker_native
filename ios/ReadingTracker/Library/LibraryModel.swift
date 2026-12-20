@@ -280,10 +280,11 @@ final class LibraryModel: ObservableObject {
             releaseYear: volume.publishedDate.flatMap { Int($0.prefix(4)) })
     }
 
-    /// One row per book: Hardcover preferred, Google fills gaps.
+    /// One row per book across both sources, editions included:
+    /// first occurrence wins identity, later ones fill gaps.
     private static func merged(hardcover: [DiscoveryBook], google: [DiscoveryBook]) -> [DiscoveryBook] {
-        var results = hardcover
-        for candidate in google {
+        var results: [DiscoveryBook] = []
+        for candidate in hardcover + google {
             if let index = results.firstIndex(where: { sameBook($0, candidate) }) {
                 var book = results[index]
                 book.googleRating = candidate.googleRating
@@ -308,9 +309,14 @@ final class LibraryModel: ObservableObject {
         if !aISBNs.isEmpty, b.isbns.contains(where: {
             OpenLibraryISBN.equivalenceKey($0).map(aISBNs.contains) == true
         }) { return true }
-        return normalized(a.title) == normalized(b.title) &&
+        return normalizedTitle(a.title) == normalizedTitle(b.title) &&
             !normalized(a.author).isEmpty &&
             normalized(a.author) == normalized(b.author)
+    }
+
+    /// Subtitle-insensitive: "The Great Alone" == "The Great Alone: A Novel".
+    private static func normalizedTitle(_ text: String) -> String {
+        normalized(String(text.prefix { $0 != ":" }))
     }
 
     private static func normalized(_ text: String) -> String {

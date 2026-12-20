@@ -139,6 +139,26 @@ function discoveryCard(book, preferred) {
   };
 }
 
+/// Maps one Typesense search document to the same card shape as discovery.
+function searchCard(doc) {
+  const id = Number(doc?.id);
+  if (!Number.isInteger(id) || id <= 0 || typeof doc?.title !== 'string' || !doc.title.trim()) return null;
+  const authors = Array.isArray(doc.author_names) ? doc.author_names.filter(name => typeof name === 'string') : [];
+  return {
+    id,
+    title: doc.title.slice(0,500),
+    author: [...new Set(authors)].join(', ').slice(0,300),
+    description: typeof doc.description === 'string' ? doc.description : null,
+    coverURL: coverURL(doc.image?.url),
+    isbns: [...new Set((Array.isArray(doc.isbns) ? doc.isbns : []).map(isbn).filter(Boolean))].slice(0,4),
+    rating: Number.isFinite(Number(doc.rating)) && Number(doc.ratings_count) > 0 ? Number(doc.rating) : null,
+    ratingsCount: Number.isSafeInteger(doc.ratings_count) && doc.ratings_count > 0 ? doc.ratings_count : null,
+    pageCount: Number.isInteger(doc.pages) && doc.pages > 0 ? doc.pages : null,
+    publisher: null,
+    releaseYear: publicationYear(doc.release_year)
+  };
+}
+
 function seriesLanguage(value) {
   return typeof value === 'string' && /^[a-z]{2,3}$/.test(value) && !['und','mul','zxx'].includes(value)
     ? value : '';
@@ -454,17 +474,14 @@ export class Catalog {
     if (!query) throw new CatalogError(400,'invalid_search');
     const key = `search:${createHash('sha256').update(query.toLowerCase()).digest('hex')}`;
     return this.cached(key, async () => {
-      const pattern = `%${query.replace(/[\\%_]/g, '\\$&')}%`;
-      const result = await this.query(`query SearchBooks($pattern:String!) {
-        books(where:{canonical_id:{_is_null:true},_or:[
-          {title:{_ilike:$pattern}},
-          {contributions:{author:{name:{_ilike:$pattern}}}}
-        ]},order_by:[{users_count:desc_nulls_last},{id:asc}],limit:20) {
-          ${cardFields}
-        }
-      }`, {pattern});
-      if (!Array.isArray(result.books)) throw new CatalogError(502,'invalid_catalog_response');
-      return result.books.map(book => discoveryCard(book)).filter(Boolean);
+      // Pattern operators (_ilike etc.) are disabled in this API; the
+      // dedicated search operation is the supported route.
+      const result = await this.query(`query SearchBooks($query:String!) {
+        search(query:$query,query_type:"Book",per_page:20,page:1) { results }
+      }`, {query});
+      const hits = result.search?.results?.hits;
+      if (!Array.isArray(hits)) throw new CatalogError(502,'invalid_catalog_response');
+      return hits.map(hit => searchCard(hit?.document)).filter(Boolean);
     });
   }
   async preview(input) {
@@ -644,10 +661,25 @@ export class Catalog {
       this.blockedUntil = this.now()+delay*1000;
       throw new CatalogError(429,'catalog_rate_limit',delay);
     }
-    if (response.status === 401 || response.status === 403) {
-      if (response.status === 403 && allowForbidden) throw new CatalogError(503,'catalog_query_forbidden');
+    if (response.status === 401) {
+      // Dead credential: stop hammering the API with it.
       this.blockedUntil = this.now()+900000;
       throw new CatalogError(503,'catalog_authentication');
+    }
+    if (response.status === 403) {
+      // Scoped key refusing this query shape. The credential is fine and
+      // other queries still work, so never block the catalog for it.
+      // Log Hardcover's actual error value (insufficient_scope,
+      // unsupported_operation, request_exceeds_capacity) — codes only,
+      // never the query or upstream body beyond that.
+      let detail = null;
+      try {
+        const body = await response.json();
+        if (typeof body?.error === 'string') detail = body.error.slice(0,100);
+        if (typeof body?.scope === 'string') detail += ` scope=${body.scope.slice(0,100)}`;
+      } catch { /* Non-JSON refusal; the status is all we get. */ }
+      console.error(JSON.stringify({event:'catalog_forbidden',error:detail}));
+      throw new CatalogError(503,'catalog_query_forbidden');
     }
     if (!response.ok) throw new CatalogError(503,'catalog_unavailable');
     let envelope;
