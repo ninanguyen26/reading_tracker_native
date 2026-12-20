@@ -126,9 +126,12 @@ struct Book: Codable, Identifiable, Hashable, Sendable, FetchableRecord, Persist
     /// Each Google Books-filled field's volume link, same provenance pattern as above.
     var googleBooksFields: [String: String] = [:]
     var genres: [BookGenre] = []
-    /// "manual", "subjects", "hardcover", or "onDevice". An empty manual selection is deliberately unclassified.
+    /// "manual", "subjects", "hardcover", "onDevice", or "outOfTaxonomy".
+    /// An empty manual or out-of-taxonomy selection is deliberately unclassified.
     var genreSource: String? = nil
-    var isAutomaticallyUnclassified: Bool { genres.isEmpty && genreSource != "manual" }
+    var isAutomaticallyUnclassified: Bool {
+        genres.isEmpty && genreSource != "manual" && genreSource != "outOfTaxonomy"
+    }
     var pageCount: Int? = nil
     var pageCountSource: BookPageSource? = nil
     var pageCountEditionKey: String? = nil

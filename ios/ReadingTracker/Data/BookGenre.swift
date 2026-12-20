@@ -90,6 +90,8 @@ struct GenreInput: Codable, Sendable, Equatable {
 struct GenreDecision: Sendable, Equatable {
     var genres: [BookGenre]
     var source: String
+    /// Tags to add alongside the decision (out-of-taxonomy books get a tag, no genre).
+    var tags: [String] = []
 }
 
 /// Map subject phrases and BISAC-style subdivisions, never loose words in a synopsis.
@@ -175,6 +177,37 @@ enum SubjectGenreMapping {
         guard candidates.count == 1, let genre = candidates.first else { return nil }
         return GenreDecision(genres: [genre], source: "subjects")
     }
+
+    /// Categories deliberately outside the closed taxonomy. These books get
+    /// a tag and no genre; the model never sees them, so it cannot force-fit
+    /// a cookbook into Self-Help. Decided deterministically from subjects/
+    /// tags, with strong synopsis phrases as backup when subjects are absent.
+    private static let outOfTaxonomy: [(tag: String, subjects: [String], synopsisPhrases: [String])] = [
+        ("Cookbook",
+         ["cooking", "cookbooks", "cookery", "recipes"],
+         ["cookbook", "recipes for", "step by step recipes"]),
+        ("Poetry",
+         ["poetry", "poems", "poetry collections"],
+         ["collection of poems", "poetry collection", "book of poems"]),
+        ("Travel",
+         ["travel", "travel guides", "guidebooks", "travel writing"],
+         ["travel guide", "guidebook"]),
+        ("Religion",
+         ["religion", "religious texts", "spirituality", "devotionals", "prayer books"],
+         ["devotional", "prayer book", "daily prayers"])
+    ]
+
+    static func outOfTaxonomyDecision(subjects: [String], synopsis: String) -> GenreDecision? {
+        let normalizedSubjects = subjects.flatMap { $0.components(separatedBy: "/") }.map(normalize)
+        let normalizedSynopsis = " " + normalize(synopsis) + " "
+        for category in outOfTaxonomy {
+            if category.subjects.contains(where: normalizedSubjects.contains)
+                || category.synopsisPhrases.contains(where: { normalizedSynopsis.contains(" " + $0 + " ") }) {
+                return GenreDecision(genres: [], source: "outOfTaxonomy", tags: [category.tag])
+            }
+        }
+        return nil
+    }
 }
 
 struct GenreModelChoice: Sendable {
@@ -202,6 +235,13 @@ actor BookGenreClassifier {
     func classify(_ input: GenreInput) async -> GenreDecision? {
         if let mapped = SubjectGenreMapping.classifyHardcover(input.hardcoverTags) { return mapped }
         if let mapped = SubjectGenreMapping.classify(input.subjects) { return mapped }
+        if let out = SubjectGenreMapping.outOfTaxonomyDecision(
+            subjects: input.subjects + input.hardcoverTags, synopsis: input.synopsis) {
+            #if DEBUG
+            NSLog("GENRE_MODEL out-of-taxonomy title=%@ tag=%@", input.title, out.tags.first ?? "")
+            #endif
+            return out
+        }
         guard input.hasModelEvidence else {
             #if DEBUG
             NSLog("GENRE_MODEL skipped title=%@ reason=insufficient-evidence subjects=%d synopsisChars=%d",
@@ -300,6 +340,10 @@ extension AppDatabase {
                   GenreInput(book: book).signature == inputSignature else { return }
             book.genres = decision?.genres ?? []
             book.genreSource = decision?.source
+            for tag in decision?.tags ?? []
+            where !book.tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) {
+                book.tags.append(tag)
+            }
             try book.update(db)
         }
     }

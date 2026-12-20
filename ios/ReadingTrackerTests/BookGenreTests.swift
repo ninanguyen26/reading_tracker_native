@@ -31,6 +31,35 @@ final class BookGenreTests: XCTestCase {
         }
     }
 
+    func testOutOfTaxonomyBooksGetTagAndNoGenre() async throws {
+        // Subjects decide it.
+        let bySubject = SubjectGenreMapping.outOfTaxonomyDecision(
+            subjects: ["Cooking / Regional & Ethnic"], synopsis: "")
+        XCTAssertEqual(bySubject?.genres, [])
+        XCTAssertEqual(bySubject?.tags, ["Cookbook"])
+        XCTAssertEqual(bySubject?.source, "outOfTaxonomy")
+        // Synopsis phrases back it up when subjects are absent.
+        XCTAssertEqual(SubjectGenreMapping.outOfTaxonomyDecision(
+            subjects: [], synopsis: "A collection of poems about the sea.")?.tags, ["Poetry"])
+        XCTAssertEqual(SubjectGenreMapping.outOfTaxonomyDecision(
+            subjects: [], synopsis: "The definitive travel guide to Lisbon.")?.tags, ["Travel"])
+        // In-taxonomy books are untouched.
+        XCTAssertNil(SubjectGenreMapping.outOfTaxonomyDecision(
+            subjects: ["Fantasy"], synopsis: "A wizard protects her village from a dragon."))
+        // Saving merges the tag and marks the book deliberately unclassified.
+        let db = try AppDatabase.inMemory()
+        var local = book(subjects: ["Cooking"])
+        local.tags = ["Weeknight"]
+        try await db.insert(local)
+        await BookGenreClassifier(model: StubGenreModel(answer: nil))
+            .classifyBook(id: local.id, database: db)
+        let saved = try await db.book(id: local.id)
+        XCTAssertEqual(saved?.genres, [])
+        XCTAssertEqual(saved?.tags, ["Weeknight", "Cookbook"])
+        XCTAssertEqual(saved?.genreSource, "outOfTaxonomy")
+        XCTAssertEqual(saved?.isAutomaticallyUnclassified, false)
+    }
+
     func testModelAnswersRequireCertaintyAllowedLabelsAndVerbatimEvidence() {
         let evidence = "a young wizard discovers a magical doorway"
         let valid = GenreModelAnswer(certain: true, choices: [.init(label: BookGenre.fantasy.rawValue, quote: evidence)])

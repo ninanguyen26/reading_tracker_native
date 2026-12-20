@@ -11,8 +11,8 @@ extension Book {
         if pageCount == nil { labels.append("Pages") }
         if BookDetailsText.nonempty(languages).isEmpty { labels.append("Language") }
         if (publisher ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { labels.append("Publisher") }
-        // An empty manual genre selection is deliberately unclassified, not missing.
-        if genres.isEmpty && genreSource != "manual" { labels.append("Genres") }
+        // Deliberately unclassified (manual or out-of-taxonomy) is not missing.
+        if isAutomaticallyUnclassified { labels.append("Genres") }
         if BookDetailsText.nonempty(series.map(\.name)).isEmpty { labels.append("Series") }
         return labels
     }
@@ -283,7 +283,7 @@ struct OpenLibraryLookupScreen: View {
         if volume.publisher != nil && (book.publisher ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             labels.append("publisher")
         }
-        if !volume.categories.isEmpty && book.genres.isEmpty && book.genreSource != "manual" {
+        if !volume.categories.isEmpty && book.isAutomaticallyUnclassified {
             labels.append("genres")
         }
         return labels.isEmpty ? nil : "Has " + detailList(labels, capitalizeFirst: false)
@@ -841,7 +841,7 @@ private struct GoogleBooksVolumeReviewScreen: View {
         }
         let (decision, tags) = genreDecisionAndTags
         let hasGenresOrTags = !(decision?.genres.isEmpty ?? true) || !tags.isEmpty
-        let wantsGenresOrTags = (book.genres.isEmpty && book.genreSource != "manual") || book.tags.isEmpty
+        let wantsGenresOrTags = book.isAutomaticallyUnclassified || book.tags.isEmpty
         if hasGenresOrTags && wantsGenresOrTags {
             fields.append(.tagsAndGenres)
         }

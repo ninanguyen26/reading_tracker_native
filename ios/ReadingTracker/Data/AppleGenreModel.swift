@@ -10,7 +10,10 @@ enum GenreModelSmokeTest {
         NSLog("GENRE_SMOKE availability=%@", AppleGenreModel.availabilityDescription)
         let examples: [(String, String, BookGenre?)] = [
             ("Fantasy check", "In an invented kingdom, a young wizard discovers a magical doorway and must master ancient spells to protect her village from a dragon. The adventure takes her through enchanted forests to find the sorcerer who created the doorway.", .fantasy),
-            ("Unsupported cookbook check", "This practical cookbook contains step by step recipes for weeknight dinners, soups, salads, and desserts. Each recipe lists ingredients, preparation times, and cooking temperatures. The chapters explain how to chop vegetables, bake bread, plan meals, and prepare sauces for the family table.", nil)
+            ("Unsupported cookbook check", "This practical cookbook contains step by step recipes for weeknight dinners, soups, salads, and desserts. Each recipe lists ingredients, preparation times, and cooking temperatures. The chapters explain how to chop vegetables, bake bread, plan meals, and prepare sauces for the family table.", nil),
+            ("Unsupported poetry check", "A collection of poems about grief, the sea, and coming home. These verses move between free verse and sonnets, tracing one family's losses across three generations of coastal life.", nil),
+            ("Unsupported travel check", "The definitive travel guide to Lisbon, with neighborhood walks, restaurant listings, transit maps, opening hours, and day trips to Sintra and Cascais for first-time visitors.", nil),
+            ("Unsupported religion check", "A year of daily prayers and short devotional readings for morning reflection, drawn from scripture and the writings of theologians across the centuries.", nil)
         ]
         for (title, synopsis, expected) in examples {
             var book = Book(id: "smoke", title: title, author: "Synthetic example", format: .epub,
@@ -46,10 +49,8 @@ struct AppleGenreModel: GenreModelPredicting {
                 Most books fit at least one genre. Pick the best matches and set certain=true when the
                 synopsis clearly fits your choices, which is the normal case.
                 A genre must be central to the book, not a tangential mention.
-                Only return certain=false with choices=[] when the book fits none of the genres
-                or the synopsis is too vague to tell. For example, a cookbook is not Self-Help,
-                History, or Business; a poetry collection is not Literary Fiction;
-                a travel guide is not History. Those return certain=false with no choices.
+                Only return certain=false with choices=[] when the synopsis is too vague
+                to tell which genres fit.
                 Distinguish factual History from Historical Fiction, True Crime from crime fiction,
                 and a focused first-person Memoir from a broad Biography.
                 Each choice MUST include a short quote from the supplied subjects or synopsis supporting that genre,
