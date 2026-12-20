@@ -517,10 +517,9 @@ final class BookImporter {
             book.hardcoverBookID = catalog.id
             book.hardcoverRating = catalog.rating
             book.hardcoverRatingsCount = catalog.ratingsCount
-        } else {
-            book.googleBooksRating = catalog.rating
-            book.googleBooksRatingsCount = catalog.ratingsCount
         }
+        book.googleBooksRating = catalog.googleRating
+        book.googleBooksRatingsCount = catalog.googleRatingsCount
         book.didReadEmbeddedEditionYear = true
         let (imported, _) = try await database.insertImportedBook(book)
         enrichAfterImport(imported, onWishlistSuggestion: nil)

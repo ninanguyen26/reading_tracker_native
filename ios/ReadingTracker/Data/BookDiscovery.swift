@@ -14,6 +14,23 @@ struct DiscoveryBook: Codable, Identifiable, Sendable {
     var pageCount: Int? = nil
     var publisher: String? = nil
     var categories: [String]? = nil
+    var googleRating: Double? = nil
+    var googleRatingsCount: Int? = nil
+    var releaseYear: Int? = nil
+
+    /// Count-weighted average across sources, like Book Details.
+    var communityRating: (average: Double, count: Int)? {
+        let parts: [(Double, Int)] = [
+            (rating, ratingsCount),
+            (googleRating, googleRatingsCount)
+        ].compactMap { average, count in
+            guard let average, let count, count > 0, average > 0 else { return nil }
+            return (average, count)
+        }
+        let total = parts.reduce(0) { $0 + $1.1 }
+        guard total > 0 else { return nil }
+        return (parts.reduce(0) { $0 + $1.0 * Double($1.1) } / Double(total), total)
+    }
 
     var coverSources: [URL] {
         let hardcover = ([coverURL].compactMap { $0 } + (alternateCoverURLs ?? [])).filter { url in
@@ -108,6 +125,8 @@ struct DiscoveryPreviewMetadata: Codable, Sendable {
     let rating: Double?
     let ratingsCount: Int?
     let language: String?
+    var publisher: String? = nil
+    var pages: Int? = nil
 }
 
 struct CatalogRecommendationPage: Decodable, Sendable {

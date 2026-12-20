@@ -272,11 +272,12 @@ final class LibraryModel: ObservableObject {
             alternateCoverURLs: nil,
             isbns: volume.isbns,
             language: volume.language,
-            rating: volume.rating?.average,
-            ratingsCount: volume.rating?.count,
             pageCount: volume.pageCount,
             publisher: volume.publisher,
-            categories: volume.categories)
+            categories: volume.categories,
+            googleRating: volume.rating?.average,
+            googleRatingsCount: volume.rating?.count,
+            releaseYear: volume.publishedDate.flatMap { Int($0.prefix(4)) })
     }
 
     /// One row per book: Hardcover preferred, Google fills gaps.
@@ -285,7 +286,9 @@ final class LibraryModel: ObservableObject {
         for candidate in google {
             if let index = results.firstIndex(where: { sameBook($0, candidate) }) {
                 var book = results[index]
-                if book.rating == nil { book.rating = candidate.rating; book.ratingsCount = candidate.ratingsCount }
+                book.googleRating = candidate.googleRating
+                book.googleRatingsCount = candidate.googleRatingsCount
+                if book.releaseYear == nil { book.releaseYear = candidate.releaseYear }
                 if book.coverURL == nil { book.coverURL = candidate.coverURL }
                 if book.description == nil { book.description = candidate.description }
                 if book.pageCount == nil { book.pageCount = candidate.pageCount }

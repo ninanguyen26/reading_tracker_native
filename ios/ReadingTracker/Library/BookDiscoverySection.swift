@@ -535,9 +535,12 @@ struct DiscoveryBookPreview: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(book.title).font(.title3.weight(.semibold))
                             if !book.author.isEmpty { Text(book.author).foregroundStyle(AppPalette.secondaryText) }
-                            addToLibraryButton
-                            wishlistButton
+                            communityRatingLine
                         }
+                    }
+                    HStack(spacing: 12) {
+                        addToLibraryButton
+                        wishlistButton
                     }
                     if let recommendationReason {
                         section("Why this pick?") {
@@ -556,28 +559,9 @@ struct DiscoveryBookPreview: View {
                     if !moods.isEmpty {
                         tagSection("Moods", tags: moods.map { $0.lowercased() })
                     }
-                    if metadata?.releaseYear != nil || language != nil || metadata?.rating != nil {
-                        section("Metadata") {
-                            if let year = metadata?.releaseYear {
-                                metadataRow("Release Year", value: String(year))
-                            }
-                            if let language {
-                                metadataRow("Language", value: Locale.current.localizedString(forLanguageCode: language) ?? language)
-                            }
-                            if let rating = metadata?.rating, let count = metadata?.ratingsCount, count > 0 {
-                                hardcoverRatingRow(rating, count: count)
-                            }
-                        }
-                    }
+                    metadataGrid
                     if book.id > 0 {
                         BookDiscoverySection(catalogBook: book)
-                    }
-                    if book.id > 0 {
-                    Link(destination: book.sourceURL) {
-                        Label("View on Hardcover", systemImage: "arrow.up.right.square")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(DetailsActionStyle())
                     }
                 }
                 .padding(20)
@@ -677,6 +661,61 @@ struct DiscoveryBookPreview: View {
         }
     }
 
+    /// Two-column metadata grid, same cells as Book Details.
+    @ViewBuilder private var metadataGrid: some View {
+        let publisher = book.publisher ?? metadata?.publisher
+        let releaseYear = metadata?.releaseYear ?? book.releaseYear
+        let pages = book.pageCount ?? metadata?.pages
+        let isbn = book.isbns.first
+        if publisher != nil || releaseYear != nil || pages != nil || language != nil || isbn != nil {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 16, alignment: .topLeading),
+                                GridItem(.flexible(), spacing: 16, alignment: .topLeading)],
+                      alignment: .leading, spacing: 16) {
+                if let publisher {
+                    metadataCell("Publisher", value: publisher)
+                }
+                if let releaseYear {
+                    metadataCell("Release Year", value: String(releaseYear))
+                }
+                if let pages {
+                    metadataCell("Pages", value: pages.formatted())
+                }
+                if let language {
+                    metadataCell("Language",
+                                 value: Locale.current.localizedString(forLanguageCode: language) ?? language)
+                }
+                if let isbn {
+                    metadataCell("ISBN", value: isbn)
+                }
+            }
+            .detailsCard()
+        }
+    }
+
+    /// Combined community rating under the author, same line as Book
+    /// Details: count-weighted across sources.
+    @ViewBuilder private var communityRatingLine: some View {
+        let parts: [(Double, Int)] = [
+            (metadata?.rating ?? book.rating, metadata?.ratingsCount ?? book.ratingsCount),
+            (book.googleRating, book.googleRatingsCount)
+        ].compactMap { average, count in
+            guard let average, let count, count > 0, average > 0 else { return nil }
+            return (average, count)
+        }
+        let total = parts.reduce(0) { $0 + $1.1 }
+        if total > 0 {
+            let average = parts.reduce(0) { $0 + $1.0 * Double($1.1) } / Double(total)
+            let averageLabel = average.formatted(.number.precision(.fractionLength(1)))
+            let countLabel = total.formatted(.number.notation(.compactName))
+            Text("\(Image(systemName: "star.fill")) \(averageLabel) · \(countLabel) \(total == 1 ? "rating" : "ratings")")
+                .font(.footnote)
+                .foregroundStyle(AppPalette.secondaryText)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Community rating, \(averageLabel) out of 5, \(total.formatted()) \(total == 1 ? "rating" : "ratings")")
+                .accessibilityIdentifier("community-rating")
+        }
+    }
+
     private var addToLibraryButton: some View {
         Button {
             Task {
@@ -692,7 +731,7 @@ struct DiscoveryBookPreview: View {
         } label: {
             Label(inLibrary ? "In Library" : "Add to Library",
                   systemImage: inLibrary ? "checkmark" : "plus")
-                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity)
                 .padding(.vertical, 4)
         }
         .buttonStyle(DetailsActionStyle())
@@ -706,7 +745,7 @@ struct DiscoveryBookPreview: View {
         } label: {
             Label(isSaved == true ? "Saved" : "Save to Wishlist",
                   systemImage: isSaved == true ? "bookmark.fill" : "bookmark")
-                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity)
                 .padding(.vertical, 4)
         }
         .buttonStyle(DetailsActionStyle())

@@ -508,7 +508,7 @@ struct LibraryView: View {
 
     private func moreResultRating(_ book: DiscoveryBook) -> some View {
         Group {
-            if let rating = book.rating, let count = book.ratingsCount, count > 0 {
+            if let rating = book.communityRating?.average, let count = book.communityRating?.count, count > 0 {
                 Text("\(Image(systemName: "star.fill")) \(rating.formatted(.number.precision(.fractionLength(1)))) (\(count.formatted(.number.notation(.compactName))))")
                     .font(.caption)
                     .foregroundStyle(AppPalette.secondaryText)

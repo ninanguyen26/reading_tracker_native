@@ -90,12 +90,13 @@ const bookMoods = new Set([
 const seriesPageSize = 24;
 const seriesBatchSize = 100;
 const authorRole = '_or:[{contribution:{_is_null:true}},{contribution:{_eq:"Author"}},{contribution:{_eq:"author"}}]';
-const cardIdentityFields = 'id title cached_image default_cover_edition { isbn_13 isbn_10 } ' +
+const cardIdentityFields = 'id title cached_image release_year rating ratings_count ' +
+  'default_cover_edition { isbn_13 isbn_10 pages publisher { name } } ' +
   'contributions(where:{' + authorRole + '},limit:4) { author { name } }';
-const cardFields = cardIdentityFields + ' description rating ratings_count';
+const cardFields = cardIdentityFields + ' description';
 const seriesOrder = 'order_by:[{position:asc_nulls_last},{book_id:asc},{id:asc}]';
 const editionLanguage = 'language { code2 code3 }';
-const authorEditionFields = `title isbn_13 isbn_10 cached_image image { url } ${editionLanguage}`;
+const authorEditionFields = `title isbn_13 isbn_10 pages publisher { name } cached_image image { url } ${editionLanguage}`;
 const editionOrder = 'order_by:[{users_count:desc_nulls_last},{id:asc}]';
 const seriesFields = `position book {
   ${cardFields} canonical_id users_count
@@ -129,7 +130,12 @@ function discoveryCard(book, preferred) {
     rating: Number.isFinite(Number(book.rating)) && Number(book.ratings_count) > 0
       ? Number(book.rating) : null,
     ratingsCount: Number.isSafeInteger(book.ratings_count) && book.ratings_count > 0
-      ? book.ratings_count : null
+      ? book.ratings_count : null,
+    pageCount: [edition?.pages, book.default_cover_edition?.pages]
+      .find(pages => Number.isInteger(pages) && pages > 0) ?? null,
+    publisher: [edition?.publisher?.name, book.default_cover_edition?.publisher?.name]
+      .find(name => typeof name === 'string' && name.trim())?.trim().slice(0,300) ?? null,
+    releaseYear: publicationYear(book.release_year)
   };
 }
 
@@ -469,14 +475,18 @@ export class Catalog {
       const result = await this.query(`query BookPreview($id:Int!) {
         books(where:{id:{_eq:$id}},limit:1) {
           id description release_year rating ratings_count cached_tags
-          default_cover_edition { ${editionLanguage} }
+          default_cover_edition { pages publisher { name } ${editionLanguage} }
         }
       }`, {id:bookID});
       const book = result.books?.[0];
       if (!book) return null;
       const {description, genres, moods, rating, ratingsCount, publicationYears:{releaseYear}} = metadata(book);
       const language = book.default_cover_edition?.language;
+      const edition = book.default_cover_edition;
       return {description, genres, moods, releaseYear, rating, ratingsCount,
+        publisher:typeof edition?.publisher?.name === 'string' && edition.publisher.name.trim()
+          ? edition.publisher.name.trim().slice(0,300) : null,
+        pages:Number.isInteger(edition?.pages) && edition.pages > 0 ? edition.pages : null,
         language:seriesLanguage(language?.code2) || seriesLanguage(language?.code3) || null};
     });
   }

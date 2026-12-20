@@ -362,7 +362,7 @@ test('health does not call Hardcover; public HTTP lookup returns sanitized metad
     const preview=await fetch(url+'/v1/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"bookID":42}'});
     assert.equal(preview.status,200);
     assert.deepEqual((await preview.json()).preview,{description:book.description,genres:['Fantasy'],moods:['Dark'],releaseYear:null,
-      rating:4.24,ratingsCount:1283,language:null});
+      rating:4.24,ratingsCount:1283,publisher:null,pages:null,language:null});
     const invalidPreview=await fetch(url+'/v1/preview',{method:'POST',headers:{'Content-Type':'application/json'},
       body:'{"bookID":42,"query":"arbitrary"}'});
     assert.equal(invalidPreview.status,400);
