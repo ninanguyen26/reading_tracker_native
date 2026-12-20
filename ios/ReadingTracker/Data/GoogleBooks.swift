@@ -39,6 +39,8 @@ struct GoogleBooksVolume: Identifiable, Sendable {
     let language: String?
     var publisher: String? = nil
     var rating: CommunityRating? = nil
+    var coverURL: URL? = nil
+    var isbns: [String] = []
 }
 
 /// Searches the Google Books API by ISBN first, then title and author.
@@ -87,6 +89,16 @@ actor GoogleBooksClient: GoogleBooksEnriching {
         return try await volumeList(query: query, maxResults: 10)
     }
 
+    /// Free-text catalog search for the More Results section.
+    func search(query: String) async throws -> [GoogleBooksVolume] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        if let isbn = OpenLibraryISBN.normalize(trimmed) {
+            return try await volumeList(query: "isbn:\(isbn)", maxResults: 10)
+        }
+        return try await volumeList(query: String(trimmed.prefix(200)), maxResults: 20)
+    }
+
     private func volumeList(query: String, maxResults: Int) async throws -> [GoogleBooksVolume] {
         var components = URLComponents(string: "https://www.googleapis.com/books/v1/volumes")!
         var queryItems = [
@@ -130,7 +142,9 @@ actor GoogleBooksClient: GoogleBooksEnriching {
                 language: info["language"] as? String,
                 publisher: BookDetailsText.nonempty([info["publisher"] as? String ?? ""]).first,
                 rating: Self.communityRating(average: info["averageRating"] as? Double,
-                                             count: (info["ratingsCount"] as? Int) ?? (info["ratingsCount"] as? Double).map(Int.init))
+                                             count: (info["ratingsCount"] as? Int) ?? (info["ratingsCount"] as? Double).map(Int.init)),
+                coverURL: Self.coverURL(info),
+                isbns: Self.isbns(info)
             )
         }
     }
@@ -171,6 +185,30 @@ actor GoogleBooksClient: GoogleBooksEnriching {
             )
         }
         return nil
+    }
+
+    private static func coverURL(_ info: [String: Any]) -> URL? {
+        guard let links = info["imageLinks"] as? [String: Any] else { return nil }
+        for key in ["thumbnail", "smallThumbnail"] {
+            if let raw = links[key] as? String,
+               let url = URL(string: raw.replacingOccurrences(of: "http://", with: "https://")),
+               url.scheme == "https" {
+                return url
+            }
+        }
+        return nil
+    }
+
+    private static func isbns(_ info: [String: Any]) -> [String] {
+        let identifiers = info["industryIdentifiers"] as? [[String: Any]] ?? []
+        var seen = Set<String>()
+        return identifiers.compactMap { entry in
+            guard let type = entry["type"] as? String, type.hasPrefix("ISBN"),
+                  let raw = entry["identifier"] as? String,
+                  let isbn = OpenLibraryISBN.normalize(raw),
+                  seen.insert(isbn).inserted else { return nil }
+            return isbn
+        }
     }
 
     private static func communityRating(average: Double?, count: Int?) -> CommunityRating? {

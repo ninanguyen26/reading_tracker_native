@@ -92,7 +92,7 @@ const seriesBatchSize = 100;
 const authorRole = '_or:[{contribution:{_is_null:true}},{contribution:{_eq:"Author"}},{contribution:{_eq:"author"}}]';
 const cardIdentityFields = 'id title cached_image default_cover_edition { isbn_13 isbn_10 } ' +
   'contributions(where:{' + authorRole + '},limit:4) { author { name } }';
-const cardFields = cardIdentityFields + ' description';
+const cardFields = cardIdentityFields + ' description rating ratings_count';
 const seriesOrder = 'order_by:[{position:asc_nulls_last},{book_id:asc},{id:asc}]';
 const editionLanguage = 'language { code2 code3 }';
 const authorEditionFields = `title isbn_13 isbn_10 cached_image image { url } ${editionLanguage}`;
@@ -125,7 +125,11 @@ function discoveryCard(book, preferred) {
       .join(', ').slice(0,300),
     description: typeof book.description === 'string' ? book.description : null,
     coverURL: coverURL(preferred ? preferred.cached_image?.url : book.cached_image?.url),
-    isbns: [...new Set([isbn(edition?.isbn_13), isbn(edition?.isbn_10)].filter(Boolean))]
+    isbns: [...new Set([isbn(edition?.isbn_13), isbn(edition?.isbn_10)].filter(Boolean))],
+    rating: Number.isFinite(Number(book.rating)) && Number(book.ratings_count) > 0
+      ? Number(book.rating) : null,
+    ratingsCount: Number.isSafeInteger(book.ratings_count) && book.ratings_count > 0
+      ? book.ratings_count : null
   };
 }
 
@@ -436,6 +440,27 @@ export class Catalog {
     return {candidates,nextOffset:broad.nextOffset == null ? null : pool.candidates.length+broad.nextOffset};
   }
 
+  async searchBooks(input) {
+    if (!input || typeof input !== 'object' || Array.isArray(input) ||
+        Object.keys(input).some(key => key !== 'query') ||
+        typeof input.query !== 'string') throw new CatalogError(400,'invalid_search');
+    const query = input.query.trim().slice(0,200);
+    if (!query) throw new CatalogError(400,'invalid_search');
+    const key = `search:${createHash('sha256').update(query.toLowerCase()).digest('hex')}`;
+    return this.cached(key, async () => {
+      const pattern = `%${query.replace(/[\\%_]/g, '\\$&')}%`;
+      const result = await this.query(`query SearchBooks($pattern:String!) {
+        books(where:{canonical_id:{_is_null:true},_or:[
+          {title:{_ilike:$pattern}},
+          {contributions:{author:{name:{_ilike:$pattern}}}}
+        ]},order_by:[{users_count:desc_nulls_last},{id:asc}],limit:20) {
+          ${cardFields}
+        }
+      }`, {pattern});
+      if (!Array.isArray(result.books)) throw new CatalogError(502,'invalid_catalog_response');
+      return result.books.map(book => discoveryCard(book)).filter(Boolean);
+    });
+  }
   async preview(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input) ||
         Object.keys(input).length !== 1 || !validCatalogID(input.bookID)) throw new CatalogError(400,'invalid_preview');

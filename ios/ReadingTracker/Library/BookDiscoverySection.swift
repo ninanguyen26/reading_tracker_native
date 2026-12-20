@@ -514,6 +514,8 @@ struct DiscoveryBookPreview: View {
     @State private var isSaved: Bool?
     @State private var updatingWishlist = false
     @State private var wishlistError: String?
+    @State private var inLibrary = false
+    @State private var addingToLibrary = false
     @State private var liked = false
 
     private var synopsis: String? {
@@ -533,6 +535,7 @@ struct DiscoveryBookPreview: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(book.title).font(.title3.weight(.semibold))
                             if !book.author.isEmpty { Text(book.author).foregroundStyle(AppPalette.secondaryText) }
+                            addToLibraryButton
                             wishlistButton
                         }
                     }
@@ -566,12 +569,16 @@ struct DiscoveryBookPreview: View {
                             }
                         }
                     }
-                    BookDiscoverySection(catalogBook: book)
+                    if book.id > 0 {
+                        BookDiscoverySection(catalogBook: book)
+                    }
+                    if book.id > 0 {
                     Link(destination: book.sourceURL) {
                         Label("View on Hardcover", systemImage: "arrow.up.right.square")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(DetailsActionStyle())
+                    }
                 }
                 .padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -599,7 +606,13 @@ struct DiscoveryBookPreview: View {
         }
         .onAppear { liked = likedRecommendation }
         .task { await updateWishlist() }
+        .task {
+            if let books = try? await environment.database.allBooks() {
+                inLibrary = book.libraryMatch(in: books) != nil
+            }
+        }
         .task(id: book.id) {
+            guard book.id > 0 else { return }
             let fetched = try? await BookDiscoveryClient.preview(for: book.id)
             guard !Task.isCancelled else { return }
             metadata = fetched
@@ -662,6 +675,29 @@ struct DiscoveryBookPreview: View {
             .accessibilityAddTraits(selected ? .isSelected : [])
             .accessibilityIdentifier("discover-feedback-\(action.rawValue)")
         }
+    }
+
+    private var addToLibraryButton: some View {
+        Button {
+            Task {
+                addingToLibrary = true
+                defer { addingToLibrary = false }
+                do {
+                    _ = try await environment.importer.addCatalogBook(book)
+                    inLibrary = true
+                } catch {
+                    wishlistError = "Couldn’t add this book to your library."
+                }
+            }
+        } label: {
+            Label(inLibrary ? "In Library" : "Add to Library",
+                  systemImage: inLibrary ? "checkmark" : "plus")
+                .multilineTextAlignment(.leading)
+                .padding(.vertical, 4)
+        }
+        .buttonStyle(DetailsActionStyle())
+        .disabled(inLibrary || addingToLibrary)
+        .accessibilityIdentifier("add-to-library")
     }
 
     private var wishlistButton: some View {

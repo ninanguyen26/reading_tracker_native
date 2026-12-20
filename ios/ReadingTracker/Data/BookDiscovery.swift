@@ -4,15 +4,23 @@ struct DiscoveryBook: Codable, Identifiable, Sendable {
     let id: Int
     let title: String
     let author: String
-    let description: String?
-    let coverURL: URL?
+    var description: String?
+    var coverURL: URL?
     let alternateCoverURLs: [URL]?
-    let isbns: [String]
+    var isbns: [String]
     let language: String?
+    var rating: Double? = nil
+    var ratingsCount: Int? = nil
+    var pageCount: Int? = nil
+    var publisher: String? = nil
+    var categories: [String]? = nil
 
     var coverSources: [URL] {
         let hardcover = ([coverURL].compactMap { $0 } + (alternateCoverURLs ?? [])).filter { url in
-            url.scheme == "https" && url.host?.hasSuffix(".hardcover.app") == true &&
+            url.scheme == "https" &&
+                (url.host?.hasSuffix(".hardcover.app") == true ||
+                 url.host?.hasSuffix(".google.com") == true ||
+                 url.host?.hasSuffix(".googleusercontent.com") == true) &&
                 url.user == nil && url.password == nil && url.port == nil
         }
         let openLibrary = isbns.compactMap { rawISBN -> URL? in
@@ -346,6 +354,14 @@ enum BookDiscoveryClient {
         #endif
         return try await request("discover-picks", body: PicksRequest(moods: moods, genres: genres, offset: offset, seeds: seeds),
                                  legacyBody: PicksRequest(moods: moods, genres: genres, offset: offset, seeds: nil))
+    }
+
+    static func search(query: String) async throws -> [DiscoveryBook] {
+        struct SearchRequest: Encodable { let query: String }
+        struct SearchResponse: Decodable { let results: [DiscoveryBook] }
+        let response: SearchResponse = try await request(
+            "search", body: SearchRequest(query: query), legacyBody: nil)
+        return response.results
     }
 
     static func tasteProfile(seeds: [RecommendationSeed]) async throws -> CatalogTasteProfile {

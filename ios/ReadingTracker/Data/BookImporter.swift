@@ -479,6 +479,54 @@ final class BookImporter {
         return imported
     }
 
+    /// Adds a catalog book (search/discovery preview) to the library. It
+    /// behaves like a physical book: no file, stopwatch sessions, page
+    /// progress. Returns the existing book instead of duplicating it.
+    func addCatalogBook(_ catalog: DiscoveryBook) async throws -> Book {
+        if let existing = catalog.libraryMatch(in: try await database.allBooks()) {
+            return existing
+        }
+        let id = UUID().uuidString
+        var coverFileName: String?
+        if let coverURL = catalog.coverSources.first {
+            coverFileName = await Self.downloadCover(url: coverURL, id: id, storage: storage)
+        }
+        if coverFileName == nil, let isbn = catalog.isbns.first {
+            coverFileName = await Self.downloadCover(isbn: isbn, id: id, storage: storage)
+        }
+        var book = Book(
+            id: id,
+            title: catalog.title,
+            author: catalog.author,
+            format: .physical,
+            fileName: "",
+            coverFileName: coverFileName,
+            isbn: catalog.isbns.first,
+            size: 0,
+            addedAt: Date(),
+            lastOpenedAt: nil,
+            locator: nil,
+            progression: 0
+        )
+        book.description = catalog.description
+        book.publisher = catalog.publisher
+        book.subjects = catalog.categories ?? []
+        if let language = catalog.language { book.languages = [language] }
+        if let pageCount = catalog.pageCount, pageCount > 0 { book.pageCount = pageCount }
+        if catalog.id > 0 {
+            book.hardcoverBookID = catalog.id
+            book.hardcoverRating = catalog.rating
+            book.hardcoverRatingsCount = catalog.ratingsCount
+        } else {
+            book.googleBooksRating = catalog.rating
+            book.googleBooksRatingsCount = catalog.ratingsCount
+        }
+        book.didReadEmbeddedEditionYear = true
+        let (imported, _) = try await database.insertImportedBook(book)
+        enrichAfterImport(imported, onWishlistSuggestion: nil)
+        return imported
+    }
+
     func recoverMissingCovers() async {
         guard let books = try? await database.allBooks() else { return }
         for book in books {
@@ -588,6 +636,16 @@ final class BookImporter {
         let bounds = page.bounds(for: .mediaBox)
         let scale = coverSize.width / max(bounds.width, 1)
         return page.thumbnail(of: CGSize(width: bounds.width * scale, height: bounds.height * scale), for: .mediaBox)
+    }
+
+    private nonisolated static func downloadCover(url: URL, id: String, storage: BookStorage) async -> String? {
+        guard url.scheme == "https",
+              let (data, resp) = try? await URLSession.shared.data(from: url),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              data.count > 1000 else { return nil }
+        let fileName = "\(id)-cover.jpg"
+        try? data.write(to: storage.url(for: fileName))
+        return fileName
     }
 
     private nonisolated static func downloadCover(isbn: String, id: String, storage: BookStorage) async -> String? {

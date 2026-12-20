@@ -371,5 +371,13 @@ test('health does not call Hardcover; public HTTP lookup returns sanitized metad
     const mood=await fetch(url+'/v1/mood-books',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"mood":"dark"}'});
     assert.equal(mood.status,200);
     assert.equal((await mood.json()).candidates[0].book.id,42);
+    const search=await fetch(url+'/v1/search',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"query":"Test"}'});
+    assert.equal(search.status,200);
+    const searchBody=await search.json();
+    assert.equal(searchBody.results[0].id,42);
+    assert.equal(searchBody.results[0].rating,4.24);
+    assert.equal(searchBody.results[0].ratingsCount,1283);
+    const invalidSearch=await fetch(url+'/v1/search',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"query":"  "}'});
+    assert.equal(invalidSearch.status,400);  
   } finally {server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });

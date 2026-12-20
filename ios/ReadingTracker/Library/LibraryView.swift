@@ -15,6 +15,7 @@ struct LibraryView: View {
     @State private var showingScanner = false
     @State private var addMenuExpanded = false
     @State private var showingWishlistReview = false
+    @State private var previewBook: DiscoveryBook?
     @State private var showingDuplicateReview = false
     @State private var selectedTab: AppTab = .library
     @FocusState private var searchFocused: Bool
@@ -194,6 +195,10 @@ struct LibraryView: View {
                     .id(suggestion.id)
                     .interactiveDismissDisabled()
                 }
+            }
+            .sheet(item: $previewBook) { book in
+                DiscoveryBookPreview(book: book)
+                    .environmentObject(model.environment)
             }
             .onChange(of: canReviewDuplicates) { showingDuplicateReview = $0 }
             .overlay {
@@ -450,6 +455,9 @@ struct LibraryView: View {
 
     @ViewBuilder private var searchResults: some View {
         if !showsMoodThemeSection {
+            if model.submittedQuery != nil && !model.titleAuthorBooks.isEmpty {
+                searchSectionHeader("Title & Author")
+            }
             bookResults(model.titleAuthorBooks, allowsSelection: true)
         } else {
             if !model.titleAuthorBooks.isEmpty {
@@ -459,6 +467,89 @@ struct LibraryView: View {
             searchSectionHeader("Mood & Themes")
             bookResults(model.moodThemeBooks, allowsSelection: true)
         }
+        moreResultsSection
+    }
+
+    /// External catalog results, only after submit. Follows the same
+    /// grid/card layout as the local sections above it.
+    @ViewBuilder private var moreResultsSection: some View {
+        if model.submittedQuery != nil {
+            searchSectionHeader("More Results")
+            if model.searchingExternal {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 24)
+            } else if model.moreResults.isEmpty {
+                Text(model.externalSearchFailed
+                     ? "Couldn’t load more results."
+                     : "No more results for “\(model.query)”.")
+                    .foregroundStyle(AppPalette.secondaryText)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 24)
+            } else {
+                LazyVGrid(columns: libraryColumns, spacing: layout == .card ? 12 : 28) {
+                    ForEach(model.moreResults) { book in
+                        Button { previewBook = book } label: {
+                            if layout == .card {
+                                moreResultCard(book)
+                            } else {
+                                moreResultGridCell(book)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("more-result-\(book.id)")
+                    }
+                }
+                .padding(.horizontal)
+                .padding(.bottom, 24)
+            }
+        }
+    }
+
+    private func moreResultRating(_ book: DiscoveryBook) -> some View {
+        Group {
+            if let rating = book.rating, let count = book.ratingsCount, count > 0 {
+                Text("\(Image(systemName: "star.fill")) \(rating.formatted(.number.precision(.fractionLength(1)))) (\(count.formatted(.number.notation(.compactName))))")
+                    .font(.caption)
+                    .foregroundStyle(AppPalette.secondaryText)
+            } else {
+                Text("No ratings")
+                    .font(.caption)
+                    .foregroundStyle(AppPalette.secondaryText)
+            }
+        }
+    }
+
+    private func moreResultGridCell(_ book: DiscoveryBook) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            DiscoveryCover(book: book)
+            moreResultRating(book)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private func moreResultCard(_ book: DiscoveryBook) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            DiscoveryCover(book: book).frame(width: 80)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(book.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppPalette.text)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                if !book.author.isEmpty {
+                    Text(book.author)
+                        .font(.caption)
+                        .foregroundStyle(AppPalette.secondaryText)
+                        .lineLimit(1)
+                }
+                moreResultRating(book)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .modifier(BookCardSurface())
+        .contentShape(Rectangle())
     }
 
     private func searchSectionHeader(_ title: String) -> some View {
@@ -498,7 +589,7 @@ struct LibraryView: View {
                             ) { model.select(nil) }
                         } else if model.genreFilter != .all && model.visibleBooks.isEmpty {
                             emptyFilteredState("No books match this genre filter.") { clearFilters() }
-                        } else if !model.query.isEmpty && model.visibleBooks.isEmpty {
+                        } else if !model.query.isEmpty && model.visibleBooks.isEmpty && model.submittedQuery == nil {
                             emptyFilteredState("No books match “\(model.query)”.") { clearFilters() }
                         } else if let status = model.readingStatusFilter, model.visibleBooks.isEmpty {
                             emptyFilteredState("No books with the \(status.label) status.") { clearFilters() }
@@ -748,21 +839,27 @@ struct LibraryView: View {
 
     private var librarySearch: some View {
         HStack(spacing: 12) {
-            searchField(query: $model.query, focus: $searchFocused)
+            searchField(query: $model.query, focus: $searchFocused) {
+                model.submitExternalSearch()
+            }
             let isWishlist = model.filter == .wishlist
             controlsMenu(isWishlist: isWishlist, disabled: !isWishlist && model.books.isEmpty)
         }
         .modifier(LibrarySearchRowSpacing())
     }
 
-    private func searchField(query: Binding<String>, focus: FocusState<Bool>.Binding) -> some View {
+    private func searchField(query: Binding<String>, focus: FocusState<Bool>.Binding,
+                             onSubmit: (() -> Void)? = nil) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
             TextField("Title, author, or mood", text: query)
                 .focused(focus)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
-                .onSubmit { focus.wrappedValue = false }
+                .onSubmit {
+                    focus.wrappedValue = false
+                    onSubmit?()
+                }
                 .accessibilityIdentifier("library-search")
             if !query.wrappedValue.isEmpty {
                 Button { query.wrappedValue = "" } label: {

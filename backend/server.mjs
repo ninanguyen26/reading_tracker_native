@@ -12,7 +12,7 @@ export function createServer(catalog = new Catalog({token:process.env.HARDCOVER_
     if ((req.method === 'GET' || req.method === 'HEAD') && req.url === '/health') {
       return send(200,{status:'ok',catalogConfigured:Boolean(catalog.token)});
     }
-    if (req.method !== 'POST' || !['/v1/metadata','/v1/discovery','/v1/series','/v1/preview','/v1/mood-books','/v1/discover-picks','/v1/taste-profile'].includes(req.url))
+    if (req.method !== 'POST' || !['/v1/metadata','/v1/discovery','/v1/series','/v1/preview','/v1/mood-books','/v1/discover-picks','/v1/taste-profile','/v1/search'].includes(req.url))
       return send(404,{error:'not_found'});
     try {
       // Render appends its verified connecting IP; do not trust the leftmost caller-supplied value.
@@ -35,6 +35,7 @@ export function createServer(catalog = new Catalog({token:process.env.HARDCOVER_
       if (req.url === '/v1/mood-books') return send(200,await catalog.moodBooks(input));
       if (req.url === '/v1/discover-picks') return send(200,await catalog.discoverPicks(input));
       if (req.url === '/v1/taste-profile') return send(200,await catalog.tasteProfile(input));
+      if (req.url === '/v1/search') return send(200,{results:await catalog.searchBooks(input)});
       send(200,{metadata:await catalog.lookup(input)});
     } catch (error) {
       const known = error instanceof CatalogError;

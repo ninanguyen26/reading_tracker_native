@@ -30,7 +30,19 @@ enum LibraryGenreFilter: Hashable {
 final class LibraryModel: ObservableObject {
     @Published private(set) var books: [Book] = []
     @Published private(set) var loaded = false
-    @Published var query = "" { didSet { refreshSemanticSearch() } }
+    @Published var query = "" {
+        didSet {
+            if query != submittedQuery { clearExternalSearch() }
+            refreshSemanticSearch()
+        }
+    }
+    /// External catalog results for the submitted query ("More Results").
+    /// Typing never populates these; only submit does.
+    @Published private(set) var moreResults: [DiscoveryBook] = []
+    @Published private(set) var searchingExternal = false
+    @Published private(set) var externalSearchFailed = false
+    private(set) var submittedQuery: String?
+    private var externalTask: Task<Void, Never>?
     @Published var filter: LibraryFilter = .all { didSet { refreshSemanticSearch() } }
     @Published var genreFilter: LibraryGenreFilter = .all { didSet { refreshSemanticSearch() } }
     /// Semantic ("Mood & Themes") matches for the current query, ranked by
@@ -204,6 +216,105 @@ final class LibraryModel: ObservableObject {
             self?.moodThemeBooks = exact + ranked.prefix(
                 max(0, BookEmbedding.maxResults - exact.count))
         }
+    }
+
+    /// Submit searches the external catalogs; typing only searches locally.
+    func submitExternalSearch() {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard query.count >= 2 else { return }
+        submittedQuery = self.query
+        externalTask?.cancel()
+        searchingExternal = true
+        externalSearchFailed = false
+        moreResults = []
+        externalTask = Task { [weak self] in
+            async let hardcover = Self.result { try await BookDiscoveryClient.search(query: query) }
+            async let google = Self.result { try await GoogleBooksClient.shared.search(query: query) }
+            let (hardcoverResult, googleResult) = await (hardcover, google)
+            guard !Task.isCancelled, let self, self.submittedQuery == self.query else { return }
+            let hardcoverBooks = (try? hardcoverResult.get()) ?? []
+            let googleBooks = ((try? googleResult.get()) ?? []).map(Self.discoveryBook(from:))
+            self.moreResults = Self.merged(hardcover: hardcoverBooks, google: googleBooks)
+            self.externalSearchFailed = hardcoverBooks.isEmpty && googleBooks.isEmpty &&
+                (Self.isFailure(hardcoverResult) || Self.isFailure(googleResult))
+            self.searchingExternal = false
+        }
+    }
+
+    private func clearExternalSearch() {
+        guard submittedQuery != nil else { return }
+        submittedQuery = nil
+        externalTask?.cancel()
+        searchingExternal = false
+        externalSearchFailed = false
+        moreResults = []
+    }
+
+    private static func isFailure<T>(_ result: Result<T, Error>) -> Bool {
+        if case .failure = result { return true }
+        return false
+    }
+
+    private static func result<T>(_ work: () async throws -> T) async -> Result<T, Error> {
+        do { return .success(try await work()) } catch { return .failure(error) }
+    }
+
+    private static func discoveryBook(from volume: GoogleBooksVolume) -> DiscoveryBook {
+        // Negative IDs mark Google-only books; Hardcover IDs are positive.
+        var hash: UInt64 = 14695981039346656037
+        for byte in volume.id.utf8 { hash = (hash ^ UInt64(byte)) &* 1099511628211 }
+        return DiscoveryBook(
+            id: -Int(hash % 1_000_000_000) - 1,
+            title: volume.title,
+            author: volume.authors.joined(separator: ", "),
+            description: volume.description,
+            coverURL: volume.coverURL,
+            alternateCoverURLs: nil,
+            isbns: volume.isbns,
+            language: volume.language,
+            rating: volume.rating?.average,
+            ratingsCount: volume.rating?.count,
+            pageCount: volume.pageCount,
+            publisher: volume.publisher,
+            categories: volume.categories)
+    }
+
+    /// One row per book: Hardcover preferred, Google fills gaps.
+    private static func merged(hardcover: [DiscoveryBook], google: [DiscoveryBook]) -> [DiscoveryBook] {
+        var results = hardcover
+        for candidate in google {
+            if let index = results.firstIndex(where: { sameBook($0, candidate) }) {
+                var book = results[index]
+                if book.rating == nil { book.rating = candidate.rating; book.ratingsCount = candidate.ratingsCount }
+                if book.coverURL == nil { book.coverURL = candidate.coverURL }
+                if book.description == nil { book.description = candidate.description }
+                if book.pageCount == nil { book.pageCount = candidate.pageCount }
+                if book.publisher == nil { book.publisher = candidate.publisher }
+                if book.categories == nil { book.categories = candidate.categories }
+                if book.isbns.isEmpty { book.isbns = candidate.isbns }
+                results[index] = book
+            } else {
+                results.append(candidate)
+            }
+        }
+        return results
+    }
+
+    private static func sameBook(_ a: DiscoveryBook, _ b: DiscoveryBook) -> Bool {
+        let aISBNs = Set(a.isbns.compactMap { OpenLibraryISBN.equivalenceKey($0) })
+        if !aISBNs.isEmpty, b.isbns.contains(where: {
+            OpenLibraryISBN.equivalenceKey($0).map(aISBNs.contains) == true
+        }) { return true }
+        return normalized(a.title) == normalized(b.title) &&
+            !normalized(a.author).isEmpty &&
+            normalized(a.author) == normalized(b.author)
+    }
+
+    private static func normalized(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive],
+                     locale: Locale(identifier: "en_US_POSIX"))
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }.joined(separator: " ")
     }
 
     func select(_ shelf: Shelf?) {
