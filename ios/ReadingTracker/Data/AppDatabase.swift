@@ -341,6 +341,15 @@ final class AppDatabase: Sendable {
                 }
             }
         }
+        migrator.registerMigration("v34-hardcover-rematch") { db in
+            // Books recorded as Hardcover no-match under exact-title
+            // matching get one retry under main-title matching.
+            try db.execute(sql: """
+                UPDATE book SET hardcoverMoods = NULL, hardcoverContentWarnings = NULL,
+                    hardcoverRatingsCount = NULL
+                WHERE hardcoverBookID IS NULL AND hardcoverRatingsCount = 0
+                """)
+        }
         return migrator
     }
 
