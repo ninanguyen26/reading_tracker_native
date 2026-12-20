@@ -722,7 +722,16 @@ struct DiscoveryBookPreview: View {
                 addingToLibrary = true
                 defer { addingToLibrary = false }
                 do {
-                    _ = try await environment.importer.addCatalogBook(book)
+                    // Save what the preview fetched, not just the card it
+                    // started from (cached discovery cards may lack pages).
+                    var enriched = book
+                    if enriched.pageCount == nil { enriched.pageCount = metadata?.pages }
+                    if enriched.publisher == nil { enriched.publisher = metadata?.publisher }
+                    if enriched.rating == nil {
+                        enriched.rating = metadata?.rating
+                        enriched.ratingsCount = metadata?.ratingsCount
+                    }
+                    _ = try await environment.importer.addCatalogBook(enriched)
                     inLibrary = true
                 } catch {
                     wishlistError = "Couldn’t add this book to your library."

@@ -279,7 +279,7 @@ struct LibraryView: View {
                 BookDetailsScreen(book: book, coverURL: model.coverURL(for: book),
                                   fromReader: fromReader, libraryBooks: model.books) {
                     guard path.last == route else { return }
-                    if book.format == .physical {
+                    if book.format.isFileless {
                         physicalSessionBook = book
                     } else if fromReader {
                         path.removeLast()
@@ -700,7 +700,7 @@ struct LibraryView: View {
             HStack(alignment: .top, spacing: spacing) {
                 ForEach(books) { book in
                     VStack(alignment: .leading, spacing: 0) {
-                        if book.format == .physical {
+                        if book.format.isFileless {
                             Button { physicalSessionBook = book } label: {
                                 cardCell(book, showsProgressRating: false)
                             }
@@ -1131,7 +1131,7 @@ struct LibraryView: View {
 
     private func bookLink(_ book: Book) -> some View {
         Group {
-            if book.format == .physical {
+            if book.format.isFileless {
                 Button { showDetails(for: book) } label: {
                     BookCell(book: book, coverURL: model.coverURL(for: book))
                 }
@@ -1153,7 +1153,7 @@ struct LibraryView: View {
                 selectableBook(book, layout: .card)
             } else {
                 ZStack(alignment: .topTrailing) {
-                    if book.format == .physical {
+                    if book.format.isFileless {
                         Button { showDetails(for: book) } label: { cardCell(book, showsMenu: true) }
                             .buttonStyle(.plain)
                     } else {
@@ -1174,7 +1174,7 @@ struct LibraryView: View {
                 }
 
                 HStack(spacing: 8) {
-                    if book.format == .physical {
+                    if book.format.isFileless {
                         Button { physicalSessionBook = book } label: {
                             Label(book.readingStatus == .reading ? "Continue Reading" : "Read Book", systemImage: "book")
                         }

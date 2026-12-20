@@ -92,7 +92,7 @@ final class BookImporter {
             switch format {
             case .epub: isbn = await Self.epubISBN(in: publication)
             case .pdf: isbn = pdfMetadata?.isbn ?? OpenLibraryISBN.normalize(metadata.identifier)
-            case .physical: isbn = nil
+            case .physical, .none: isbn = nil
             }
             let cover = format == .pdf
                 ? Self.renderPDFCover(at: destination)
@@ -239,7 +239,7 @@ final class BookImporter {
                     if FileManager.default.isReadableFile(atPath: url.path) {
                         try await database.saveEmbeddedPublicationYear(id: id, year: PDFBookMetadata(url: url).editionYear)
                     }
-                case .physical:
+                case .physical, .none:
                     break
                 }
             } catch { /* The catalog may still know the year if the file could not be read. */ }
@@ -498,7 +498,7 @@ final class BookImporter {
             id: id,
             title: catalog.title,
             author: catalog.author,
-            format: .physical,
+            format: .none,
             fileName: "",
             coverFileName: coverFileName,
             isbn: catalog.isbns.first,

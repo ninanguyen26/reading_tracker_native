@@ -5,19 +5,24 @@ enum BookFormat: String, Codable, DatabaseValueConvertible, Sendable {
     case epub
     case pdf
     case physical
+    /// No copy at all: added from search/discovery to rate and log.
+    case none
 
     var fileExtension: String {
         switch self {
         case .epub, .pdf: rawValue
-        case .physical: ""
+        case .physical, .none: ""
         }
     }
     var label: String {
         switch self {
         case .epub, .pdf: rawValue.uppercased()
         case .physical: "Physical"
+        case .none: ""
         }
     }
+    /// No file to open: reading happens off-device (stopwatch sessions).
+    var isFileless: Bool { self == .physical || self == .none }
 }
 
 enum ReadingStatus: String, Codable, CaseIterable, Identifiable, DatabaseValueConvertible, Sendable {

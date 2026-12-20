@@ -662,7 +662,9 @@ struct BookDetailsScreen: View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 16, alignment: .topLeading),
                             GridItem(.flexible(), spacing: 16, alignment: .topLeading)],
                   alignment: .leading, spacing: 16) {
-            metadataCell("Format", value: book.format.label)
+            if book.format != .none {
+                metadataCell("Format", value: book.format.label)
+            }
             if let publisher = book.publisher, !publisher.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 metadataCell("Publisher", value: publisher)
             }
