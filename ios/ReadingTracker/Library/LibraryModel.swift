@@ -287,15 +287,19 @@ final class LibraryModel: ObservableObject {
         for candidate in hardcover + google {
             if let index = results.firstIndex(where: { sameBook($0, candidate) }) {
                 var book = results[index]
-                book.googleRating = candidate.googleRating
-                book.googleRatingsCount = candidate.googleRatingsCount
+                if book.rating == nil { book.rating = candidate.rating; book.ratingsCount = candidate.ratingsCount }
+                if book.googleRating == nil {
+                    book.googleRating = candidate.googleRating
+                    book.googleRatingsCount = candidate.googleRatingsCount
+                }
+                if book.subtitle == nil { book.subtitle = candidate.subtitle }
                 if book.releaseYear == nil { book.releaseYear = candidate.releaseYear }
                 if book.coverURL == nil { book.coverURL = candidate.coverURL }
                 if book.description == nil { book.description = candidate.description }
                 if book.pageCount == nil { book.pageCount = candidate.pageCount }
                 if book.publisher == nil { book.publisher = candidate.publisher }
                 if book.categories == nil { book.categories = candidate.categories }
-                if book.isbns.isEmpty { book.isbns = candidate.isbns }
+                for isbn in candidate.isbns where !book.isbns.contains(isbn) { book.isbns.append(isbn) }
                 results[index] = book
             } else {
                 results.append(candidate)

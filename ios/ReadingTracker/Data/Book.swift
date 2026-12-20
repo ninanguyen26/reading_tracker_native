@@ -57,12 +57,39 @@ struct CommunityRating: Sendable {
     var count: Int
 }
 
+/// Splits "Title: Subtitle" and normalizes titles/authors for matching,
+/// so a subtitle never breaks identity across sources.
+enum BookTitle {
+    static func split(_ full: String) -> (title: String, subtitle: String?) {
+        let trimmed = full.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let colon = trimmed.firstIndex(of: ":") else { return (trimmed, nil) }
+        let title = String(trimmed[..<colon]).trimmingCharacters(in: .whitespaces)
+        let subtitle = String(trimmed[trimmed.index(after: colon)...])
+            .trimmingCharacters(in: .whitespaces)
+        guard !title.isEmpty, !subtitle.isEmpty else { return (trimmed, nil) }
+        return (title, subtitle)
+    }
+
+    static func normalizedMainTitle(_ full: String) -> String {
+        normalized(split(full).title)
+    }
+
+    static func normalized(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive],
+                     locale: Locale(identifier: "en_US_POSIX"))
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }.joined(separator: " ")
+    }
+}
+
 /// A book in the library. The file itself lives in `BookStorage`.
 struct Book: Codable, Identifiable, Hashable, Sendable, FetchableRecord, PersistableRecord {
     static let databaseTableName = "book"
 
     var id: String
     var title: String
+    /// Kept in the data, shown nowhere.
+    var subtitle: String? = nil
     var author: String
     var format: BookFormat
     /// File name inside the books folder

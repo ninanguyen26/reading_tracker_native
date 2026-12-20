@@ -329,6 +329,18 @@ final class AppDatabase: Sendable {
                 t.primaryKey(["bookId", "segment"])
             }
         }
+        migrator.registerMigration("v33-subtitle") { db in
+            try db.alter(table: "book") { $0.add(column: "subtitle", .text) }
+            // Split existing "Title: Subtitle" into the two fields.
+            let rows = try Row.fetchAll(db, sql: "SELECT id, title FROM book")
+            for row in rows {
+                let (title, subtitle) = BookTitle.split(row["title"])
+                if let subtitle {
+                    try db.execute(sql: "UPDATE book SET title = ?, subtitle = ? WHERE id = ?",
+                                   arguments: [title, subtitle, row["id"] as String])
+                }
+            }
+        }
         return migrator
     }
 
@@ -380,13 +392,13 @@ final class AppDatabase: Sendable {
                 duplicate = candidates.first(where: { OpenLibraryISBN.equivalenceKey($0.isbn) == isbn })
             }
             if duplicate == nil {
-                let title = book.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                let author = book.author.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let title = BookTitle.normalizedMainTitle(book.title)
+                let author = BookTitle.normalized(book.author)
                 if !title.isEmpty && !author.isEmpty {
                     duplicate = try Book.fetchAll(db).first {
                         $0.id != book.id &&
-                        $0.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == title &&
-                        $0.author.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == author
+                        BookTitle.normalizedMainTitle($0.title) == title &&
+                        BookTitle.normalized($0.author) == author
                     }
                 }
             }

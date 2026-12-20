@@ -17,6 +17,7 @@ struct DiscoveryBook: Codable, Identifiable, Sendable {
     var googleRating: Double? = nil
     var googleRatingsCount: Int? = nil
     var releaseYear: Int? = nil
+    var subtitle: String? = nil
 
     /// Count-weighted average across sources, like Book Details.
     var communityRating: (average: Double, count: Int)? {
@@ -56,9 +57,16 @@ struct DiscoveryBook: Codable, Identifiable, Sendable {
 
     func libraryMatch(in books: [Book]) -> Book? {
         if let matched = books.first(where: { $0.hardcoverBookID == id }) { return matched }
-        return books.first { book in
+        if let matched = books.first(where: { book in
             guard book.hardcoverBookID == nil, let isbn = OpenLibraryISBN.equivalenceKey(book.isbn) else { return false }
             return matchesISBN(isbn)
+        }) { return matched }
+        let title = BookTitle.normalizedMainTitle(title)
+        let author = BookTitle.normalized(author)
+        guard !title.isEmpty, !author.isEmpty else { return nil }
+        return books.first {
+            BookTitle.normalizedMainTitle($0.title) == title &&
+            BookTitle.normalized($0.author) == author
         }
     }
 }

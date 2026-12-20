@@ -130,6 +130,7 @@ final class BookImporter {
                 locator: nil,
                 progression: 0
             )
+            (book.title, book.subtitle) = BookTitle.split(book.title)
             book.fileHash = fileHash
             let (imported, duplicate) = try await database.insertImportedBook(book)
             if let duplicate, let onDuplicateDetected {
@@ -469,6 +470,7 @@ final class BookImporter {
             locator: nil,
             progression: 0
         )
+        (book.title, book.subtitle) = BookTitle.split(book.title)
         book.didReadEmbeddedEditionYear = true
 
         let (imported, duplicate) = try await database.insertImportedBook(book)
@@ -508,6 +510,8 @@ final class BookImporter {
             locator: nil,
             progression: 0
         )
+        (book.title, book.subtitle) = BookTitle.split(catalog.title)
+        if book.subtitle == nil { book.subtitle = catalog.subtitle }
         book.description = catalog.description
         book.publisher = catalog.publisher
         book.subjects = catalog.categories ?? []

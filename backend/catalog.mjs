@@ -25,7 +25,7 @@ export function validateInput(input) {
     throw new CatalogError(400,'insufficient_identifiers');
   return {isbn: identifier, title: values.title, author: values.author};
 }
-const fields = `id title description release_year rating ratings_count cached_tags contributions { author { name } } book_series { position series { name } }`;
+const fields = `id title description release_year rating ratings_count users_count cached_tags contributions { author { name } } book_series { position series { name } }`;
 function publicationYear(value) {
   return Number.isInteger(value) && value >= 1 && value <= 9999 ? value : null;
 }
@@ -90,7 +90,7 @@ const bookMoods = new Set([
 const seriesPageSize = 24;
 const seriesBatchSize = 100;
 const authorRole = '_or:[{contribution:{_is_null:true}},{contribution:{_eq:"Author"}},{contribution:{_eq:"author"}}]';
-const cardIdentityFields = 'id title cached_image release_year rating ratings_count ' +
+const cardIdentityFields = 'id title subtitle cached_image release_year rating ratings_count ' +
   'default_cover_edition { isbn_13 isbn_10 pages publisher { name } } ' +
   'contributions(where:{' + authorRole + '},limit:4) { author { name } }';
 const cardFields = cardIdentityFields + ' description';
@@ -122,6 +122,7 @@ function discoveryCard(book, preferred) {
   return {
     id: book.id,
     title: title.slice(0,500),
+    subtitle: typeof book.subtitle === 'string' && book.subtitle.trim() ? book.subtitle.slice(0,500) : null,
     author: [...new Set((book.contributions ?? []).map(item => item.author?.name).filter(Boolean))]
       .join(', ').slice(0,300),
     description: typeof book.description === 'string' ? book.description : null,
@@ -147,6 +148,7 @@ function searchCard(doc) {
   return {
     id,
     title: doc.title.slice(0,500),
+    subtitle: typeof doc.subtitle === 'string' && doc.subtitle.trim() ? doc.subtitle.slice(0,500) : null,
     author: [...new Set(authors)].join(', ').slice(0,300),
     description: typeof doc.description === 'string' ? doc.description : null,
     coverURL: coverURL(doc.image?.url),
@@ -700,14 +702,39 @@ export class Catalog {
       if (matches.length === 1) return metadata(matches[0].book,matches[0],value.isbn);
     }
     if (!value.title || !value.author || value.author === 'Unknown author') return null;
+    // Match on main title: a subtitle in either record must not break it.
+    const mainTitle = value.title.split(':')[0].trim();
+    const authors = value.author.split(',').map(normalize);
+    const isMatch = b => normalize(String(b.title).split(':')[0]) === normalize(mainTitle) &&
+      b.contributions?.some(c => authors.includes(normalize(c.author?.name)));
     const result = await this.query(`query Book($title:String!) {
       books(where:{title:{_eq:$title}},limit:11) { ${fields} }
-    }`,{title:value.title});
+    }`,{title:mainTitle});
     if (!Array.isArray(result.books)) throw new CatalogError(502,'invalid_catalog_response');
-    if (result.books.length >= 11) return null;
-    const authors = value.author.split(',').map(normalize);
-    const matches = result.books.filter(b => normalize(b.title) === normalize(value.title) &&
-      b.contributions?.some(c => authors.includes(normalize(c.author?.name))));
-    return matches.length === 1 ? metadata(matches[0]) : null;
+    let matches = result.books.filter(isMatch);
+    if (!matches.length) {
+      // Exact main title missed (punctuation, alternate title): search,
+      // then apply the same title+author filter to candidates.
+      const found = await this.query(`query SearchBooks($query:String!) {
+        search(query:$query,query_type:"Book",per_page:20,page:1) { results }
+      }`,{query:`${mainTitle} ${value.author}`});
+      const hits = found.search?.results?.hits ?? [];
+      const ids = hits.map(h => Number(h?.document?.id)).filter(id => Number.isInteger(id) && id > 0);
+      if (ids.length) {
+        const candidates = await this.query(`query Books($ids:[Int!]!) {
+          books(where:{id:{_in:$ids}},limit:20) { ${fields} }
+        }`,{ids});
+        if (Array.isArray(candidates.books)) matches = candidates.books.filter(isMatch);
+      }
+    }
+    if (matches.length === 1) return metadata(matches[0]);
+    if (matches.length > 1) {
+      // Never guess between equals: only an overwhelming reader count wins.
+      const sorted = [...matches].sort((a,b) => (b.users_count ?? 0) - (a.users_count ?? 0));
+      if ((sorted[0].users_count ?? 0) >= 10 * Math.max(1, sorted[1].users_count ?? 0)) {
+        return metadata(sorted[0]);
+      }
+    }
+    return null;
   }
 }

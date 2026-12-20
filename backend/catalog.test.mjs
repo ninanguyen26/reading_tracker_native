@@ -314,17 +314,17 @@ test('concurrent identical lookups coalesce; hits and misses are cached with exp
   let now=0;
   const {catalog,requests}=setup(()=>result({books:[]}),{now:()=>now});
   const values=await Promise.all([catalog.lookup(input),catalog.lookup(input)]);
-  assert.deepEqual(values,[null,null]);assert.equal(requests.length,1);
-  await catalog.lookup(input); assert.equal(requests.length,1);
-  now=3600001; await catalog.lookup(input);assert.equal(requests.length,2);
+  assert.deepEqual(values,[null,null]);assert.equal(requests.length,2);
+  await catalog.lookup(input); assert.equal(requests.length,2);
+  now=3600001; await catalog.lookup(input);assert.equal(requests.length,4);
 });
 test('upstream quota reservation counts queries, resets next UTC day',async()=>{
   let now=0;
-  const {catalog,requests}=setup(()=>result({books:[book]}),{dailyLimit:1,now:()=>now});
+  const {catalog,requests}=setup(()=>result({books:[book]}),{dailyLimit:2,now:()=>now});
   await catalog.lookup(input);
   await assert.rejects(()=>catalog.lookup({...input,title:'Other'}),e=>e.code==='catalog_daily_limit');
-  assert.equal(requests.length,1);
-  now=86400000; await catalog.lookup({...input,title:'Other'});assert.equal(requests.length,2);
+  assert.equal(requests.length,2);
+  now=86400000; await catalog.lookup({...input,title:'Other'});assert.equal(requests.length,4);
 });
 test('429 stops further upstream requests; GraphQL errors never become cached misses',async()=>{
   const {catalog,requests}=setup(()=>new Response('{}',{status:429,headers:{'retry-after':'120'}}));
