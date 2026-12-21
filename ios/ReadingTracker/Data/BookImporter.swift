@@ -224,6 +224,7 @@ final class BookImporter {
         guard checkingPublicationYears.insert(id).inserted else { return }
         defer { checkingPublicationYears.remove(id) }
         await waitForMetadata(bookID: id)
+        await updateCatalogPages(id: id)
         guard !Task.isCancelled, let book = try? await database.book(id: id),
               book.hardcoverPublicationYears?.release == nil else { return }
 
@@ -266,9 +267,18 @@ final class BookImporter {
             let books = try await database.booksMissingHardcoverReadingMetadata()
             for book in books where enrichments[book.id] == nil {
                 try Task.checkCancellation()
-                let metadata = try await hardcover.metadata(for: book)
-                try Task.checkCancellation()
-                try await database.saveHardcoverReadingMetadata(id: book.id, metadata: metadata)
+                // One book's failure must not stop the rest of the backfill.
+                do {
+                    let metadata = try await hardcover.metadata(for: book)
+                    try Task.checkCancellation()
+                    try await database.saveHardcoverReadingMetadata(id: book.id, metadata: metadata)
+                } catch is CancellationError { throw CancellationError() }
+                catch HardcoverError.rateLimited {
+                    // Stop; remaining books retry next launch.
+                    return
+                } catch { continue }
+                // Hardcover free plan: 60 requests/min. Pace under it.
+                try await Task.sleep(nanoseconds: 1_200_000_000)
             }
         } catch { /* Resume remaining lookups next launch after an interruption. */ }
     }
@@ -357,7 +367,7 @@ final class BookImporter {
 
     private func updateCatalogPages(id: String) async {
         guard let openLibrary, !Task.isCancelled,
-              let book = try? await database.book(id: id), book.format == .epub,
+              let book = try? await database.book(id: id), book.format == .epub || book.format.isFileless,
               book.pageCountSource == nil || book.pageCountSource == .estimated || book.pageCountSource == .hardcover,
               let count = try? await openLibrary.exactEditionPages(for: book), !Task.isCancelled else { return }
         try? await database.savePageCount(id: id, measurement: count)

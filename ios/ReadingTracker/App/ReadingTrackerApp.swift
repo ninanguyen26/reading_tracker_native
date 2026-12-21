@@ -26,8 +26,8 @@ struct ReadingTrackerApp: App {
                 // "Open in Reading Tracker" from Files, Mail, Safari or AirDrop.
                 .onOpenURL { url in library.importFiles([url]) }
                 .task {
-                    await environment.retryUnclassifiedGenresIfNeeded()
                     await environment.importer.backfillHardcoverReadingMetadata()
+                    await environment.retryUnclassifiedGenresIfNeeded()
                     await environment.importer.backfillCommunityRatings()
                     await environment.database.backfillBookEmbeddings()
                 }

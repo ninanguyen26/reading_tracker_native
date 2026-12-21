@@ -350,6 +350,23 @@ final class AppDatabase: Sendable {
                 WHERE hardcoverBookID IS NULL AND hardcoverRatingsCount = 0
                 """)
         }
+        migrator.registerMigration("v35-hardcover-rematch-all") { db in
+            // v34 only reset one guessed record shape. Reset every book
+            // with no Hardcover match, whatever its stored sentinel.
+            try db.execute(sql: """
+                UPDATE book SET hardcoverMoods = NULL, hardcoverContentWarnings = NULL,
+                    hardcoverRatingsCount = NULL
+                WHERE hardcoverBookID IS NULL
+                """)
+        }
+        migrator.registerMigration("v36-hardcover-refresh-all") { db in
+            // Existing records can look complete while holding a stale or
+            // wrong match from exact-title era. Refresh every book once.
+            try db.execute(sql: """
+                UPDATE book SET hardcoverMoods = NULL, hardcoverContentWarnings = NULL,
+                    hardcoverRatingsCount = NULL
+                """)
+        }
         return migrator
     }
 

@@ -52,7 +52,7 @@ struct HardcoverMetadata: Sendable {
             book.publisher = publisher
             book.hardcoverFields["publisher"] = sourceURL
         }
-        if book.format == .epub, let pages, pages.count > 0, pages.source == .hardcover,
+        if book.format == .epub || book.format.isFileless, let pages, pages.count > 0, pages.source == .hardcover,
            book.pageCountSource == nil || book.pageCountSource!.priority >= pages.source.priority {
             book.pageCount = pages.count
             book.pageCountSource = .hardcover
@@ -118,7 +118,8 @@ extension AppDatabase {
             guard var book = try Book.fetchOne(db, key: id), book.needsHardcoverReadingMetadata ||
                     (recordNoMatch && book.hardcoverPublicationYears == nil) else { return }
             if let metadata {
-                guard book.hardcoverBookID == nil || book.hardcoverBookID == metadata.bookID else { return }
+                // A fresh title/author/ISBN match replaces a stale ID.
+                book.hardcoverBookID = metadata.bookID
                 metadata.applyReadingMetadata(to: &book)
             } else {
                 if book.hardcoverMoods == nil { book.hardcoverMoods = [] }

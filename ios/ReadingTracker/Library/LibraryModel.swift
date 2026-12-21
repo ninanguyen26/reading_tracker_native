@@ -34,15 +34,17 @@ final class LibraryModel: ObservableObject {
         didSet {
             if query != submittedQuery { clearExternalSearch() }
             refreshSemanticSearch()
+            scheduleExternalSearch()
         }
     }
-    /// External catalog results for the submitted query ("More Results").
-    /// Typing never populates these; only submit does.
+    /// External catalog results ("More Results"), fetched after a typing
+    /// pause or on submit.
     @Published private(set) var moreResults: [DiscoveryBook] = []
     @Published private(set) var searchingExternal = false
     @Published private(set) var externalSearchFailed = false
     private(set) var submittedQuery: String?
     private var externalTask: Task<Void, Never>?
+    private var externalDebounceTask: Task<Void, Never>?
     @Published var filter: LibraryFilter = .all { didSet { refreshSemanticSearch() } }
     @Published var genreFilter: LibraryGenreFilter = .all { didSet { refreshSemanticSearch() } }
     /// Semantic ("Mood & Themes") matches for the current query, ranked by
@@ -218,8 +220,21 @@ final class LibraryModel: ObservableObject {
         }
     }
 
-    /// Submit searches the external catalogs; typing only searches locally.
+    /// Debounced external search: fires after a 600ms typing pause.
+    private func scheduleExternalSearch() {
+        externalDebounceTask?.cancel()
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 3, query != submittedQuery else { return }
+        externalDebounceTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard !Task.isCancelled, let self, self.query.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed else { return }
+            self.submitExternalSearch()
+        }
+    }
+
+    /// Searches the external catalogs now (submit, or typing pause).
     func submitExternalSearch() {
+        externalDebounceTask?.cancel()
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard query.count >= 2 else { return }
         submittedQuery = self.query
