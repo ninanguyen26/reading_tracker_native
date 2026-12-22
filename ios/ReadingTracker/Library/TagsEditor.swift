@@ -147,48 +147,13 @@ private struct RemovableTagChips: View {
     let onRemove: (String) -> Void
 
     private let hSpacing: CGFloat = 8
-    private let vSpacing: CGFloat = 8
-    private let chipHeight: CGFloat = 34
 
     var body: some View {
-        GeometryReader { geo in
-            flow(in: geo.size.width)
-        }
-        .frame(minHeight: chipHeight)
-    }
-
-    private func flow(in width: CGFloat) -> some View {
-        var rows: [[String]] = [[]]
-        var currentRowWidth: CGFloat = 0
-
-        for tag in tags {
-            let w = chipWidth(tag) + hSpacing
-            if currentRowWidth + w > width, !rows[rows.count - 1].isEmpty {
-                rows.append([])
-                currentRowWidth = 0
-            }
-            rows[rows.count - 1].append(tag)
-            currentRowWidth += w
-        }
-
-        let rowCount = rows.count
-        return VStack(alignment: .leading, spacing: vSpacing) {
-            ForEach(rows.indices, id: \.self) { i in
-                HStack(spacing: hSpacing) {
-                    ForEach(rows[i], id: \.self) { tag in
-                        RemovableChip(tag: tag) { onRemove(tag) }
-                    }
-                }
+        DetailsFlowLayout(spacing: hSpacing) {
+            ForEach(tags, id: \.self) { tag in
+                RemovableChip(tag: tag) { onRemove(tag) }
             }
         }
-        .frame(minHeight: CGFloat(rowCount) * (chipHeight + vSpacing) - vSpacing)
-    }
-
-    private func chipWidth(_ tag: String) -> CGFloat {
-        let font = UIFont.preferredFont(forTextStyle: .subheadline)
-        let textWidth = (tag as NSString).size(withAttributes: [.font: font]).width
-        // leading pad (12) + text + gap (5) + xmark (~12) + trailing pad (8)
-        return textWidth + 37
     }
 }
 
@@ -221,35 +186,10 @@ private struct TagSuggestionChips: View {
     let onSelect: (String) -> Void
 
     private let hSpacing: CGFloat = 8
-    private let vSpacing: CGFloat = 8
-    private let chipHeight: CGFloat = 32
 
     var body: some View {
-        GeometryReader { geo in
-            flow(in: geo.size.width)
-        }
-        .frame(minHeight: chipHeight)
-    }
-
-    private func flow(in width: CGFloat) -> some View {
-        var rows: [[String]] = [[]]
-        var currentRowWidth: CGFloat = 0
-
-        for tag in tags {
-            let w = chipWidth(tag) + hSpacing
-            if currentRowWidth + w > width, !rows[rows.count - 1].isEmpty {
-                rows.append([])
-                currentRowWidth = 0
-            }
-            rows[rows.count - 1].append(tag)
-            currentRowWidth += w
-        }
-
-        let rowCount = rows.count
-        return VStack(alignment: .leading, spacing: vSpacing) {
-            ForEach(rows.indices, id: \.self) { i in
-                HStack(spacing: hSpacing) {
-                    ForEach(rows[i], id: \.self) { tag in
+        DetailsFlowLayout(spacing: hSpacing) {
+            ForEach(tags, id: \.self) { tag in
                         Button { onSelect(tag) } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: "plus")
@@ -262,17 +202,8 @@ private struct TagSuggestionChips: View {
                             .background(AppPalette.secondarySurface, in: Capsule())
                             .overlay(Capsule().strokeBorder(AppPalette.border, lineWidth: 1))
                         }
-                        .buttonStyle(.plain)
-                    }
-                }
+                .buttonStyle(.plain)
             }
         }
-        .frame(minHeight: CGFloat(rowCount) * (chipHeight + vSpacing) - vSpacing)
-    }
-
-    private func chipWidth(_ tag: String) -> CGFloat {
-        let font = UIFont.preferredFont(forTextStyle: .subheadline)
-        let textWidth = (tag as NSString).size(withAttributes: [.font: font]).width
-        return textWidth + 20 + 16 + 4
     }
 }

@@ -83,23 +83,22 @@ struct YearlyReadingTime: View {
             .frame(height: plotHeight)
             .accessibilityHidden(true)
 
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 4) {
+            HStack(alignment: .top, spacing: 4) {
                     ForEach(dates(for: .month), id: \.self) { date in
                         let seconds = monthlySeconds[date, default: 0]
                         VStack(spacing: 6) {
                             RoundedRectangle(cornerRadius: 3)
                                 .fill(AppPalette.accent)
-                                .frame(width: 14, height: plotHeight * CGFloat(seconds / upperBound))
+                                .frame(maxWidth: 14)
+                                .frame(height: plotHeight * CGFloat(seconds / upperBound))
                                 .frame(height: plotHeight, alignment: .bottom)
 
-                            Text(date, format: .dateTime.month(.abbreviated))
+                            Text(String(calendar.shortMonthSymbols[calendar.component(.month, from: date) - 1].prefix(1)))
                                 .font(.caption2.monospacedDigit())
                                 .foregroundStyle(AppPalette.secondaryText)
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.75)
                         }
-                        .frame(width: 36)
+                        .frame(maxWidth: .infinity)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(date.formatted(.dateTime.month(.wide).year()))
                         .accessibilityValue(readingDurationLabel(seconds))
@@ -117,8 +116,6 @@ struct YearlyReadingTime: View {
                     .accessibilityHidden(true)
                 }
                 .padding(.bottom, 4)
-            }
         }
     }
-
 }

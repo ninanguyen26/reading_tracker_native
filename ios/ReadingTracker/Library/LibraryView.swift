@@ -597,6 +597,7 @@ struct LibraryView: View {
                         searchResults
                     }
                     .scrollDismissesKeyboard(.interactively)
+                    .modifier(AlwaysBounceVertical())
                     .accessibilityIdentifier("library-scroll")
                 }
             }
@@ -1297,6 +1298,18 @@ struct ReadingStatusOptions: View {
                     Text(status.label)
                 }
             }
+        }
+    }
+}
+
+/// Lets the list drag even when content is short, so swipe-down keyboard
+/// dismissal always engages.
+private struct AlwaysBounceVertical: ViewModifier {
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 16.4, *) {
+            content.scrollBounceBehavior(.always, axes: .vertical)
+        } else {
+            content
         }
     }
 }

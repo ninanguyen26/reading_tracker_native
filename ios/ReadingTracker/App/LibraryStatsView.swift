@@ -470,27 +470,40 @@ private struct ReadingTotalsCards: View {
     @State private var totals: ReadingTotals?
 
     var body: some View {
-        let columnCount = (scope == .tbr || scope == .reading) ? 3 : 2
-        let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 8), count: columnCount)
-        LazyVGrid(columns: columns, spacing: 8) {
+        VStack(spacing: 8) {
             switch scope {
             case .all, .finished:
-                card("Books Read", value: eventBooks.count.formatted())
-                activityCards()
-                card("Median Time to Finish", value: medianDurationLabel,
-                     accessibilityTitle: "Median time to finish a book")
+                grid(3) {
+                    card(scope == .finished ? "Finished Books" : "Books Read", value: eventBooks.count.formatted())
+                    pagesCard()
+                    card("Avg Rating", value: averageRatingLabel)
+                }
+                grid(2) {
+                    card("Reading Time", value: totals.map { readingDurationLabel($0.readingSeconds) })
+                    card("Avg Time to Finish", value: medianDurationLabel)
+                }
             case .tbr:
-                card(interval == nil ? "TBR Books" : "Books Added", value: eventBooks.count.formatted())
-                card("Total Pages", value: totalPageCountLabel)
-                card("Avg. Length", value: averagePageCountLabel, accessibilityTitle: "Average book length")
+                grid(3) {
+                    card(interval == nil ? "TBR Books" : "Books Added", value: eventBooks.count.formatted())
+                    card("Total Pages", value: totalPageCountLabel)
+                    card("Avg. Length", value: averagePageCountLabel, accessibilityTitle: "Average book length")
+                }
             case .reading:
-                card("Reading Books", value: eventBooks.count.formatted())
-                card("Pages Read", value: pageCountLabel, accessibilityTitle: "Estimated pages read")
-                card("Time Spent", value: totals.map { readingDurationLabel($0.readingSeconds) })
+                grid(3) {
+                    card("Reading Books", value: eventBooks.count.formatted())
+                    card("Pages Read", value: pageCountLabel, accessibilityTitle: "Estimated pages read")
+                    card("Time Spent", value: totals.map { readingDurationLabel($0.readingSeconds) })
+                }
             case .dnf:
-                card("DNF Books", value: eventBooks.count.formatted())
-                activityCards()
-                card("Median Time Before DNF", value: medianDurationLabel)
+                grid(3) {
+                    card("DNF Books", value: eventBooks.count.formatted())
+                    pagesCard()
+                    card("Avg Rating", value: averageRatingLabel)
+                }
+                grid(2) {
+                    card("Reading Time", value: totals.map { readingDurationLabel($0.readingSeconds) })
+                    card("Avg Time Before DNF", value: medianDurationLabel)
+                }
             }
         }
         .task(id: "\(scope.id)-\(interval?.start.timeIntervalSince1970 ?? -1)") {
@@ -508,7 +521,20 @@ private struct ReadingTotalsCards: View {
         }
     }
 
-    @ViewBuilder private func activityCards() -> some View {
+    private func grid<Content: View>(_ columns: Int, @ViewBuilder content: () -> Content) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 8), count: columns), spacing: 8) {
+            content()
+        }
+    }
+
+    private var averageRatingLabel: String? {
+        let ratings = eventBooks.compactMap(\.personalRatingQuarterStars)
+        guard !ratings.isEmpty else { return nil }
+        let average = Double(ratings.reduce(0, +)) / Double(ratings.count) / 4
+        return average.formatted(.number.precision(.fractionLength(1))) + " ★"
+    }
+
+    @ViewBuilder private func pagesCard() -> some View {
         if scope == .finished {
             // Finished scope counts completed books, so pages are the sum of
             // their page counts (physical/manual/imported included), credited
@@ -518,7 +544,6 @@ private struct ReadingTotalsCards: View {
         } else {
             card("Pages Read", value: pageCountLabel, accessibilityTitle: "Estimated pages read")
         }
-        card("Reading Time", value: totals.map { readingDurationLabel($0.readingSeconds) })
     }
 
     private var finishedPageCountLabel: String? {
@@ -532,7 +557,11 @@ private struct ReadingTotalsCards: View {
         books.filter { book in
             let eventDate: Date?
             switch scope {
-            case .all, .finished:
+            case .all:
+                // Books Read covers Finished + DNF: a DNF book was still read.
+                guard book.readingStatus == .finished || book.readingStatus == .dnf else { return false }
+                eventDate = book.finishedReadingAt ?? book.didNotFinishAt
+            case .finished:
                 guard book.readingStatus == .finished else { return false }
                 eventDate = book.finishedReadingAt
             case .tbr: eventDate = book.addedAt
