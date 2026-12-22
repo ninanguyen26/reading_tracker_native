@@ -126,6 +126,8 @@ struct LibraryView: View {
                 }
             }
             .navigationDestination(for: Route.self, destination: destination)
+            .onChange(of: model.pendingContinueBookId) { _ in openPendingContinueBook() }
+            .onChange(of: model.loaded) { _ in openPendingContinueBook() }
             .fileImporter(
                 isPresented: $showingImporter,
                 allowedContentTypes: [.epub, .pdf],
@@ -259,6 +261,21 @@ struct LibraryView: View {
                 .overlay(Capsule().strokeBorder(AppPalette.addButtonEdge, lineWidth: 1))
         }
         .buttonStyle(.plain)
+    }
+
+    /// Continue Reading widget tap: straight to the last opened page
+    /// (reader for files, stopwatch sheet for fileless books).
+    private func openPendingContinueBook() {
+        guard model.loaded, let bookId = model.pendingContinueBookId,
+              let book = model.books.first(where: { $0.id == bookId }) else { return }
+        model.pendingContinueBookId = nil
+        selectedTab = .library
+        if book.format.isFileless {
+            path = []
+            physicalSessionBook = book
+        } else {
+            path = [.reader(book.id)]
+        }
     }
 
     @ViewBuilder private func destination(_ route: Route) -> some View {

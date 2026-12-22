@@ -24,7 +24,14 @@ struct ReadingTrackerApp: App {
                 .preferredColorScheme(testAppearance)
                 #endif
                 // "Open in Reading Tracker" from Files, Mail, Safari or AirDrop.
-                .onOpenURL { url in library.importFiles([url]) }
+                .onOpenURL { url in
+                    if url.scheme == "readingtracker", url.host == "continue",
+                       let bookId = url.pathComponents.dropFirst().first {
+                        library.pendingContinueBookId = bookId
+                    } else {
+                        library.importFiles([url])
+                    }
+                }
                 .task {
                     await environment.importer.backfillHardcoverReadingMetadata()
                     await environment.retryUnclassifiedGenresIfNeeded()

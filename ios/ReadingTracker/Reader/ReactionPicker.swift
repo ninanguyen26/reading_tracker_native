@@ -42,7 +42,7 @@ struct ReactionPicker: View {
                 }
             }
         }
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(430), .large])
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(480), .large])
         .interactiveDismissDisabled(saving)
         .alert("Couldn’t save your reactions", isPresented: $saveFailed) {
             Button("OK", role: .cancel) {}

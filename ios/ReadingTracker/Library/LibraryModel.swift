@@ -67,6 +67,8 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var wishlistSuggestions: [WishlistImportSuggestion] = []
     @Published private(set) var duplicateSuggestions: [DuplicateImportSuggestion] = []
     @Published var errorMessage: String?
+    /// Set by the Continue Reading widget's deep link; LibraryView consumes it.
+    @Published var pendingContinueBookId: String?
 
     let environment: AppEnvironment
     private static let sortKey = "library-sort"
@@ -85,6 +87,11 @@ final class LibraryModel: ObservableObject {
                     self?.books = books
                     self?.loaded = true
                     self?.refreshSemanticSearch()
+                    if let self {
+                        await WidgetSnapshotWriter.update(books: books, database: self.environment.database) {
+                            self.coverURL(for: $0)
+                        }
+                    }
                 }
             } catch {
                 self?.errorMessage = "Your library couldn’t be loaded. \(error.localizedDescription)"

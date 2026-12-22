@@ -29,6 +29,8 @@ targets:
       - path: ReadingTracker
         excludes:
           - Resources/DebugFixtures
+          - App/ReadingTracker.entitlements
+      - path: Shared/ContinueReadingSnapshot.swift
       # A folder reference keeps the "DebugFixtures" folder intact in the bundle.
       - path: ReadingTracker/Resources/DebugFixtures
         type: folder
@@ -42,12 +44,15 @@ targets:
         product: ReadiumNavigator
       - package: GRDB
         product: GRDB
+      - target: ReadingTrackerWidget
+        embed: true
     settings:
       base:
         METADATA_SERVICE_URL: "https://reading-tracker-metadata.onrender.com/v1/metadata"
         PRODUCT_BUNDLE_IDENTIFIER: com.ninanguyen26.readingtracker
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_FILE: ReadingTracker/App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ReadingTracker/App/ReadingTracker.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         MARKETING_VERSION: "0.1.0"
@@ -61,6 +66,28 @@ targets:
         # Sample books used by UI tests ship in debug builds only.
         Release:
           EXCLUDED_SOURCE_FILE_NAMES: DebugFixtures
+
+  ReadingTrackerWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ReadingTrackerWidget
+        excludes:
+          - Info.plist
+          - ReadingTrackerWidget.entitlements
+      - path: Shared/ContinueReadingSnapshot.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ninanguyen26.readingtracker.widget
+        TARGETED_DEVICE_FAMILY: "1,2"
+        INFOPLIST_FILE: ReadingTrackerWidget/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ReadingTrackerWidget/ReadingTrackerWidget.entitlements
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SKIP_INSTALL: YES
+      configs:
+        Debug:
+          DEVELOPMENT_TEAM: "9965C7BUB7"
 
   ReadingTrackerTests:
     type: bundle.unit-test

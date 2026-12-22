@@ -29,6 +29,18 @@ struct ReadingActivity: Decodable, FetchableRecord, Sendable {
     }
 }
 
+/// Pace inputs for the Continue Reading widget's time-left estimate.
+struct ReadingPaceStats: Decodable, FetchableRecord, Sendable {
+    /// Seconds in this book with measured progress.
+    let bookMeasuredSeconds: Double
+    /// Fraction of this book covered in that time.
+    let bookProgress: Double
+    /// Pages covered across all books with a known page count.
+    let overallPages: Double
+    /// Seconds those pages took.
+    let overallMeasuredSeconds: Double
+}
+
 enum ReadingTimeOfDay: String, CaseIterable, Sendable {
     case morning, afternoon, evening, night
 
@@ -583,6 +595,24 @@ final class AppDatabase: Sendable {
                 """, arguments: [id])[0]
         }
         .values(in: writer)
+    }
+
+    func readingPaceStats(bookId: String) async throws -> ReadingPaceStats {
+        try await writer.read { db in
+            try ReadingPaceStats.fetchAll(db, sql: """
+                SELECT
+                  COALESCE(SUM(CASE WHEN readingInterval.bookId = ? AND progressAdvanced IS NOT NULL
+                                    THEN endedAt - startedAt END), 0) AS bookMeasuredSeconds,
+                  COALESCE(SUM(CASE WHEN readingInterval.bookId = ?
+                                    THEN progressAdvanced END), 0) AS bookProgress,
+                  COALESCE(SUM(CASE WHEN pageCount > 0 AND progressAdvanced IS NOT NULL
+                                    THEN pageCount * progressAdvanced END), 0) AS overallPages,
+                  COALESCE(SUM(CASE WHEN pageCount > 0 AND progressAdvanced IS NOT NULL
+                                    THEN endedAt - startedAt END), 0) AS overallMeasuredSeconds
+                FROM readingInterval JOIN book ON book.id = readingInterval.bookId
+                WHERE endedAt > startedAt
+                """, arguments: [bookId, bookId])[0]
+        }
     }
 
     func observeReadingTotals(in interval: DateInterval?, status: ReadingStatus? = nil) -> AsyncValueObservation<ReadingTotals> {

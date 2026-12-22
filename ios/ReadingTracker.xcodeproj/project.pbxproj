@@ -7,6 +7,11 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		9F621A2E8B6409411DE83AE9 /* ContinueReadingWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4D2011C0BF2380F76152E03 /* ContinueReadingWidget.swift */; };
+		B582C95A81F26EA73A00CE7B /* ContinueReadingSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE112C5E901B145322F12DB4 /* ContinueReadingSnapshot.swift */; };
+		708A8E87F0E162389B8B8EF3 /* ContinueReadingSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE112C5E901B145322F12DB4 /* ContinueReadingSnapshot.swift */; };
+		36632AF0C8940D783F888EE1 /* WidgetSnapshotWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 473E8F61AACABE0BA7A72CC8 /* WidgetSnapshotWriter.swift */; };
+		4D46DD4AF5CDCC2545A8EF3B /* ReadingTrackerWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 1C7052EC5FC02E5BD365EC48 /* ReadingTrackerWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		008441A1D0023E06A26021FE /* ReadiumServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EB7A7E79B90A0265DFC7BF0 /* ReadiumServices.swift */; };
 		07F898D3A86AC6F09BEF90E1 /* NotesExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 215508E02874182C3B6FA957 /* NotesExport.swift */; };
 		0AEF12FE640A11D1E491FC09 /* BookGenreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 440D861F8C919CB435DE683E /* BookGenreTests.swift */; };
@@ -103,6 +108,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		431387EB7262E1CFC79B125E /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = FC80090EBA8F3545B4AE9243 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E8173D1080A28ECDFD3BF6B2;
+			remoteInfo = ReadingTrackerWidget;
+		};
 		0E0AAAC1DC2207C65CC57FEE /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = FC80090EBA8F3545B4AE9243 /* Project object */;
@@ -120,6 +132,13 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		1C7052EC5FC02E5BD365EC48 /* ReadingTrackerWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ReadingTrackerWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		E4D2011C0BF2380F76152E03 /* ContinueReadingWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContinueReadingWidget.swift; sourceTree = "<group>"; };
+		764735C8E4EEF8B016337271 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		6097009FFBC210E153B0D06C /* ReadingTrackerWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ReadingTrackerWidget.entitlements; sourceTree = "<group>"; };
+		DE112C5E901B145322F12DB4 /* ContinueReadingSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContinueReadingSnapshot.swift; sourceTree = "<group>"; };
+		473E8F61AACABE0BA7A72CC8 /* WidgetSnapshotWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSnapshotWriter.swift; sourceTree = "<group>"; };
+		5F7F329A876420C16DA09167 /* ReadingTracker.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ReadingTracker.entitlements; sourceTree = "<group>"; };
 		02D5780708114B70CB2B497C /* BookMetadataXML.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookMetadataXML.swift; sourceTree = "<group>"; };
 		0661052966DC3E51386A9F70 /* ReadingTracker.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ReadingTracker.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		080A7929953BEC8485F64D10 /* AppNavigationBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppNavigationBar.swift; sourceTree = "<group>"; };
@@ -215,7 +234,28 @@
 		FE01D31314B923CA4AF7E38A /* DiscoverCatalog.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = DiscoverCatalog.json; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
+/* Begin PBXCopyFilesBuildPhase section */
+		85FA865CBD15CB82182CDA17 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				4D46DD4AF5CDCC2545A8EF3B /* ReadingTrackerWidget.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFrameworksBuildPhase section */
+		C2B571F11AF4AD9F122E48C3 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		A9D68B51A0D6DB74E52DCD12 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -230,6 +270,24 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		330EDCB68D1E74AA6F52B350 /* ReadingTrackerWidget */ = {
+			isa = PBXGroup;
+			children = (
+				E4D2011C0BF2380F76152E03 /* ContinueReadingWidget.swift */,
+				764735C8E4EEF8B016337271 /* Info.plist */,
+				6097009FFBC210E153B0D06C /* ReadingTrackerWidget.entitlements */,
+			);
+			path = ReadingTrackerWidget;
+			sourceTree = "<group>";
+		};
+		D236FE8BF1D4779E8CA80529 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				DE112C5E901B145322F12DB4 /* ContinueReadingSnapshot.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
 		1D809CC0BF9FEDFAF6CC7DC6 /* App */ = {
 			isa = PBXGroup;
 			children = (
@@ -238,6 +296,7 @@
 				B6B6776CA6A375352E486E13 /* AppPalette.swift */,
 				B932AA3A1EC4C14882972FA5 /* FinishedGenresChart.swift */,
 				E7DB7F2BD5DD26B89BDF7BC5 /* Info.plist */,
+				5F7F329A876420C16DA09167 /* ReadingTracker.entitlements */,
 				6629039C3BC108B660934246 /* LibraryStatsView.swift */,
 				E4C5F31BC191E1C1205E2F86 /* MonthlyReadingCalendar.swift */,
 				BE493C4DE885DDCA92103AE0 /* MonthlyReadingTimeOfDay.swift */,
@@ -281,6 +340,7 @@
 				0661052966DC3E51386A9F70 /* ReadingTracker.app */,
 				98CC58FB7ABB6AD0C122D6CA /* ReadingTrackerTests.xctest */,
 				EB6A75B46055E0255DC0439C /* ReadingTrackerUITests.xctest */,
+				1C7052EC5FC02E5BD365EC48 /* ReadingTrackerWidget.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -327,6 +387,8 @@
 				8EF412BC53325959EBBDA7E0 /* ReadingTracker */,
 				F2BEE61BFFCF245551BB214A /* ReadingTrackerTests */,
 				47431750394B7DCEAE1A5261 /* ReadingTrackerUITests */,
+				330EDCB68D1E74AA6F52B350 /* ReadingTrackerWidget */,
+				D236FE8BF1D4779E8CA80529 /* Shared */,
 				680B66570A6B96C0FF1F77B5 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -369,6 +431,7 @@
 				F5ADB2DC458DEA8F9E08B5A4 /* BookEmbeddings.swift */,
 				4EB7A7E79B90A0265DFC7BF0 /* ReadiumServices.swift */,
 				31F0F2BE3060881400DCB6FE /* Shelf.swift */,
+				473E8F61AACABE0BA7A72CC8 /* WidgetSnapshotWriter.swift */,
 			);
 			path = Data;
 			sourceTree = "<group>";
@@ -412,6 +475,25 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		E8173D1080A28ECDFD3BF6B2 /* ReadingTrackerWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3F59827C101A29CE78995EC2 /* Build configuration list for PBXNativeTarget "ReadingTrackerWidget" */;
+			buildPhases = (
+				C861C1B2713F1DA729267477 /* Sources */,
+				C2B571F11AF4AD9F122E48C3 /* Frameworks */,
+				3EB9B1A63CB0AF905AC09EAB /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ReadingTrackerWidget;
+			packageProductDependencies = (
+			);
+			productName = ReadingTrackerWidget;
+			productReference = 1C7052EC5FC02E5BD365EC48 /* ReadingTrackerWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		567940E87E91F655B11FFD66 /* ReadingTracker */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 5413D8E06B97F8071E71DE17 /* Build configuration list for PBXNativeTarget "ReadingTracker" */;
@@ -419,10 +501,12 @@
 				C098478E454D5BA9FB72F514 /* Sources */,
 				AA1FEE65FF92B79CA54C87DF /* Resources */,
 				A9D68B51A0D6DB74E52DCD12 /* Frameworks */,
+				85FA865CBD15CB82182CDA17 /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				551BDF5D8808EFCFB21091A6 /* PBXTargetDependency */,
 			);
 			name = ReadingTracker;
 			packageProductDependencies = (
@@ -484,6 +568,9 @@
 					567940E87E91F655B11FFD66 = {
 						ProvisioningStyle = Automatic;
 					};
+					E8173D1080A28ECDFD3BF6B2 = {
+						ProvisioningStyle = Automatic;
+					};
 					95AEDE330E0AF0BE00A6ED43 = {
 						DevelopmentTeam = "";
 						ProvisioningStyle = Automatic;
@@ -516,11 +603,19 @@
 				567940E87E91F655B11FFD66 /* ReadingTracker */,
 				95AEDE330E0AF0BE00A6ED43 /* ReadingTrackerTests */,
 				DBBE612C385CE283D4B58A3C /* ReadingTrackerUITests */,
+				E8173D1080A28ECDFD3BF6B2 /* ReadingTrackerWidget */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		3EB9B1A63CB0AF905AC09EAB /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		7E4E0BCE95C31181BD314A18 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -547,6 +642,15 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		C861C1B2713F1DA729267477 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9F621A2E8B6409411DE83AE9 /* ContinueReadingWidget.swift in Sources */,
+				708A8E87F0E162389B8B8EF3 /* ContinueReadingSnapshot.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		2B4717F1E7556C204BD33C9A /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -563,6 +667,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B582C95A81F26EA73A00CE7B /* ContinueReadingSnapshot.swift in Sources */,
+				36632AF0C8940D783F888EE1 /* WidgetSnapshotWriter.swift in Sources */,
 				2A53524FD3084CB70AC60BB7 /* AppDatabase.swift in Sources */,
 				A6EC0E1B3C016986BF90C214 /* AppEnvironment.swift in Sources */,
 				BB640746A487CD5D7D5F8F1C /* AppNavigationBar.swift in Sources */,
@@ -651,6 +757,11 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		551BDF5D8808EFCFB21091A6 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E8173D1080A28ECDFD3BF6B2 /* ReadingTrackerWidget */;
+			targetProxy = 431387EB7262E1CFC79B125E /* PBXContainerItemProxy */;
+		};
 		540F57832B5A695BD7A84129 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 567940E87E91F655B11FFD66 /* ReadingTracker */;
@@ -664,6 +775,55 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		2D74CA302FF4E1F0293F50B2 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = ReadingTrackerWidget/ReadingTrackerWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 9965C7BUB7;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ReadingTrackerWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ninanguyen26.readingtracker.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		999D00FC968E12EBDA6FF541 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = ReadingTrackerWidget/ReadingTrackerWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ReadingTrackerWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ninanguyen26.readingtracker.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 		35AA822C06ECB7B1B9A98C0F /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -772,6 +932,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 9965C7BUB7;
 				ENABLE_PREVIEWS = YES;
+				CODE_SIGN_ENTITLEMENTS = ReadingTracker/App/ReadingTracker.entitlements;
 				INFOPLIST_FILE = ReadingTracker/App/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -869,6 +1030,7 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
 				EXCLUDED_SOURCE_FILE_NAMES = DebugFixtures;
+				CODE_SIGN_ENTITLEMENTS = ReadingTracker/App/ReadingTracker.entitlements;
 				INFOPLIST_FILE = ReadingTracker/App/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -902,6 +1064,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		3F59827C101A29CE78995EC2 /* Build configuration list for PBXNativeTarget "ReadingTrackerWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2D74CA302FF4E1F0293F50B2 /* Debug */,
+				999D00FC968E12EBDA6FF541 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
 		10BD6C66887B71630E61A197 /* Build configuration list for PBXNativeTarget "ReadingTrackerTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
