@@ -105,7 +105,7 @@ struct ReadingSessionsSheet: View {
     private func sessionRow(_ session: ReadingSession) -> some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(session.startedAt, format: .dateTime.month(.abbreviated).day().year())
+                Text(session.startedAt.usDateString)
                     .font(.subheadline.weight(.semibold))
                 Text(session.startedAt, format: .dateTime.hour().minute())
                     .font(.caption)

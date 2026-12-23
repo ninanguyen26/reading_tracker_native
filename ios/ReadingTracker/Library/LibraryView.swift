@@ -12,6 +12,7 @@ struct LibraryView: View {
     @ObservedObject var model: LibraryModel
     @AppStorage("library-layout") private var layout: LibraryLayout = .grid
     @State private var showingImporter = false
+    @State private var showingAdvancedFilter = false
     @State private var showingScanner = false
     @State private var addMenuExpanded = false
     @State private var showingWishlistReview = false
@@ -128,6 +129,9 @@ struct LibraryView: View {
             .navigationDestination(for: Route.self, destination: destination)
             .onChange(of: model.pendingContinueBookId) { _ in openPendingContinueBook() }
             .onChange(of: model.loaded) { _ in openPendingContinueBook() }
+            .sheet(isPresented: $showingAdvancedFilter) {
+                AdvancedFilterSheet(model: model)
+            }
             .fileImporter(
                 isPresented: $showingImporter,
                 allowedContentTypes: [.epub, .pdf],
@@ -604,6 +608,8 @@ struct LibraryView: View {
                                     : "No books on this shelf yet. Touch and hold a book to add it.",
                                 actionTitle: "Show All Books"
                             ) { model.select(nil) }
+                        } else if model.advancedFilter.isActive && model.visibleBooks.isEmpty {
+                            emptyFilteredState("No books match these filters.") { clearFilters() }
                         } else if model.genreFilter != .all && model.visibleBooks.isEmpty {
                             emptyFilteredState("No books match this genre filter.") { clearFilters() }
                         } else if !model.query.isEmpty && model.visibleBooks.isEmpty && model.submittedQuery == nil {
@@ -654,6 +660,7 @@ struct LibraryView: View {
         model.query = ""
         model.filter = .all
         model.genreFilter = .all
+        model.advancedFilter = AdvancedFilter()
         model.select(nil)
     }
 
@@ -861,6 +868,29 @@ struct LibraryView: View {
                 model.submitExternalSearch()
             }
             let isWishlist = model.filter == .wishlist
+            if !isWishlist {
+                Button { showingAdvancedFilter = true } label: {
+                    Image(systemName: "line.3.horizontal.decrease")
+                        .font(.title3)
+                        .frame(width: 48, height: 48)
+                        .foregroundStyle(.primary)
+                        .modifier(LibraryControlSurface())
+                        .overlay(alignment: .topTrailing) {
+                            if model.advancedFilter.activeCount > 0 {
+                                Text("\(model.advancedFilter.activeCount)")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(AppPalette.onAccent)
+                                    .frame(minWidth: 18, minHeight: 18)
+                                    .background(AppPalette.accent, in: Circle())
+                                    .offset(x: 4, y: -4)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Filters")
+                .accessibilityIdentifier("advanced-filter")
+                .disabled(model.books.isEmpty)
+            }
             controlsMenu(isWishlist: isWishlist, disabled: !isWishlist && model.books.isEmpty)
         }
         .modifier(LibrarySearchRowSpacing())
@@ -1494,9 +1524,19 @@ private struct BookCell: View {
     }
 
     @ViewBuilder private func cardFooterContent(_ footer: BookCardFooter) -> some View {
+        cardFooterRow(footer)
+    }
+
+    @ViewBuilder private func cardFooterRow(_ footer: BookCardFooter) -> some View {
         switch footer {
         case .notStarted:
-            progressFooter(BookCardProgress(progression: 0, caption: notStartedLabel, showsPercentage: false))
+            VStack(alignment: .leading, spacing: cardRowSpacing) {
+                if showsProgressRating && book.personalRatingQuarterStars != nil { ratingStars }
+                if showsProgressRating && book.personalRatingQuarterStars == nil { communityRatingLine }
+                Text(notStartedLabel)
+                    .font(.caption)
+                    .foregroundStyle(AppPalette.secondaryText)
+            }
         case .reading(let timeLeft):
             progressFooter(BookCardProgress(progression: progress, caption: timeLeft))
         case .rating(let status):
@@ -1646,14 +1686,14 @@ private struct HomeReadingDates: View {
     }
 
     private var startedDate: String {
-        book.startedReadingAt?.formatted(.dateTime.month(.abbreviated).day()) ?? "Unknown"
+        book.startedReadingAt?.usDateString ?? "Unknown"
     }
 
     private var lastReadDate: String {
         guard let date = book.lastOpenedAt else { return "Unknown" }
         if Calendar.current.isDateInToday(date) { return "Today" }
         if Calendar.current.isDateInYesterday(date) { return "Yesterday" }
-        return date.formatted(.dateTime.month(.abbreviated).day())
+        return date.usDateString
     }
 
     var body: some View {

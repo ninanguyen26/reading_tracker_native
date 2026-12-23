@@ -1,5 +1,19 @@
 import SwiftUI
 
+extension Date {
+    /// The app's one full-date format: US MM/dd/yyyy, locale-independent.
+    var usDateString: String {
+        Self.usDateFormatter.string(from: self)
+    }
+
+    private static let usDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "MM/dd/yyyy"
+        return formatter
+    }()
+}
+
 /// Sage & Lantern. Named assets resolve light/dark appearance automatically.
 /// Reader page colors deliberately remain in ReaderSettings.Palette.
 enum AppPalette {

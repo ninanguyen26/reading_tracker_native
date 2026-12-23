@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		14D7609F2F08D76EC4745456 /* AdvancedFilterSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = F82C06E34A578FEE755ACF4A /* AdvancedFilterSheet.swift */; };
 		9F621A2E8B6409411DE83AE9 /* ContinueReadingWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4D2011C0BF2380F76152E03 /* ContinueReadingWidget.swift */; };
 		B582C95A81F26EA73A00CE7B /* ContinueReadingSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE112C5E901B145322F12DB4 /* ContinueReadingSnapshot.swift */; };
 		708A8E87F0E162389B8B8EF3 /* ContinueReadingSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE112C5E901B145322F12DB4 /* ContinueReadingSnapshot.swift */; };
@@ -132,6 +133,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		F82C06E34A578FEE755ACF4A /* AdvancedFilterSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedFilterSheet.swift; sourceTree = "<group>"; };
 		1C7052EC5FC02E5BD365EC48 /* ReadingTrackerWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ReadingTrackerWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		E4D2011C0BF2380F76152E03 /* ContinueReadingWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContinueReadingWidget.swift; sourceTree = "<group>"; };
 		764735C8E4EEF8B016337271 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -348,6 +350,7 @@
 		79718AD4C7B88B1A8C10C3E9 /* Library */ = {
 			isa = PBXGroup;
 			children = (
+				F82C06E34A578FEE755ACF4A /* AdvancedFilterSheet.swift */,
 				2C023A38509DB1A88988DC94 /* BookCoverView.swift */,
 				2FF2E3868CED4DFFD0FBB97D /* BookDetailsScreen.swift */,
 				D95C88730982457316CEFA92 /* BookDiscoverySection.swift */,
@@ -667,6 +670,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				14D7609F2F08D76EC4745456 /* AdvancedFilterSheet.swift in Sources */,
 				B582C95A81F26EA73A00CE7B /* ContinueReadingSnapshot.swift in Sources */,
 				36632AF0C8940D783F888EE1 /* WidgetSnapshotWriter.swift in Sources */,
 				2A53524FD3084CB70AC60BB7 /* AppDatabase.swift in Sources */,

@@ -186,7 +186,7 @@ struct PhysicalReadingSessionScreen: View {
                 Section {
                     LabeledContent("Duration", value: Self.durationLabel(elapsed(at: Date())))
                     LabeledContent("Started",
-                                   value: sessionStart.formatted(date: .abbreviated, time: .shortened))
+                                   value: "\(sessionStart.usDateString) \(sessionStart.formatted(date: .omitted, time: .shortened))")
                 }
                 if let pageCount {
                     Section {

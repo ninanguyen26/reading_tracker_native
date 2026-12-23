@@ -166,7 +166,7 @@ struct HomeReadingStreak: View {
             if streak.longestDays > streak.currentDays, let endDate = streak.longestStreakEndDate {
                 HStack(alignment: .top, spacing: 0) {
                     streakStatColumn("Longest streak", value: "\(streak.longestDays) day\(streak.longestDays == 1 ? "" : "s")")
-                    dividedStreakStatColumn("Ended on", value: endDate.formatted(.dateTime.month(.abbreviated).day()))
+                    dividedStreakStatColumn("Ended on", value: endDate.usDateString)
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }

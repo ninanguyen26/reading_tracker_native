@@ -914,7 +914,7 @@ private struct BookReadingActivity: View {
 
     private func dateLabel(_ date: Date?) -> Text {
         guard let date else { return Text("—") }
-        return Text(date, format: .dateTime.month(.abbreviated).day().year())
+        return Text(date.usDateString)
     }
 
     private func durationLabel(_ seconds: Double?) -> Text {

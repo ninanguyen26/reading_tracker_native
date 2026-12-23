@@ -25,6 +25,73 @@ enum LibraryGenreFilter: Hashable {
     }
 }
 
+/// Advanced Books filters. Empty/nil fields don't constrain; set fields
+/// combine with AND, and with the status/genre/shelf filters.
+struct AdvancedFilter: Equatable {
+    enum PageRange: String, CaseIterable, Hashable {
+        case under300, from300To400, from400To500, over500
+        var label: String {
+            switch self {
+            case .under300: "Under 300"
+            case .from300To400: "300–400"
+            case .from400To500: "400–500"
+            case .over500: "500+"
+            }
+        }
+        func contains(_ pages: Int) -> Bool {
+            switch self {
+            case .under300: pages < 300
+            case .from300To400: (300..<400).contains(pages)
+            case .from400To500: (400...500).contains(pages)
+            case .over500: pages > 500
+            }
+        }
+    }
+
+    var finishedYears: Set<Int> = []
+    /// Minimum personal rating in quarter-stars (16 = 4 stars).
+    var minRatingQuarterStars: Int?
+    var unratedOnly = false
+    var pageRanges: Set<PageRange> = []
+    var formats: Set<BookFormat> = []
+    var minCommunityRating: Double?
+    var tags: Set<String> = []
+
+    var isActive: Bool { self != AdvancedFilter() }
+
+    /// Number of constrained fields, for the filter button badge.
+    var activeCount: Int {
+        [finishedYears.isEmpty, minRatingQuarterStars == nil && !unratedOnly,
+         pageRanges.isEmpty, formats.isEmpty,
+         minCommunityRating == nil, tags.isEmpty].filter { !$0 }.count
+    }
+
+    func matches(_ book: Book) -> Bool {
+        if !finishedYears.isEmpty {
+            guard let finished = book.finishedReadingAt,
+                  finishedYears.contains(Calendar.current.component(.year, from: finished))
+            else { return false }
+        }
+        if unratedOnly {
+            guard book.personalRatingQuarterStars == nil else { return false }
+        } else if let minRatingQuarterStars {
+            guard let rating = book.personalRatingQuarterStars,
+                  rating >= minRatingQuarterStars else { return false }
+        }
+        if !pageRanges.isEmpty {
+            guard let pages = book.pageCount,
+                  pageRanges.contains(where: { $0.contains(pages) }) else { return false }
+        }
+        if !formats.isEmpty && !formats.contains(book.format) { return false }
+        if let minCommunityRating {
+            guard let rating = book.communityRating?.average,
+                  rating >= minCommunityRating else { return false }
+        }
+        if !tags.isEmpty && tags.isDisjoint(with: book.tags) { return false }
+        return true
+    }
+}
+
 /// State for the library screen: the book list, shelves, search, sort, and imports.
 @MainActor
 final class LibraryModel: ObservableObject {
@@ -47,6 +114,7 @@ final class LibraryModel: ObservableObject {
     private var externalDebounceTask: Task<Void, Never>?
     @Published var filter: LibraryFilter = .all { didSet { refreshSemanticSearch() } }
     @Published var genreFilter: LibraryGenreFilter = .all { didSet { refreshSemanticSearch() } }
+    @Published var advancedFilter = AdvancedFilter() { didSet { refreshSemanticSearch() } }
     /// Semantic ("Mood & Themes") matches for the current query, ranked by
     /// similarity, excluding books already under Title & Author.
     @Published private(set) var moodThemeBooks: [Book] = []
@@ -166,16 +234,40 @@ final class LibraryModel: ObservableObject {
         let statusBooks = readingStatusFilter.map { status in
             shelfBooks.filter { $0.readingStatus == status }
         } ?? shelfBooks
+        let genreBooks: [Book]
         switch genreFilter {
-        case .all: return statusBooks
-        case .genre(let genre): return statusBooks.filter { $0.genres.contains(genre) }
-        case .unclassified: return statusBooks.filter { $0.genres.isEmpty }
+        case .all: genreBooks = statusBooks
+        case .genre(let genre): genreBooks = statusBooks.filter { $0.genres.contains(genre) }
+        case .unclassified: genreBooks = statusBooks.filter { $0.genres.isEmpty }
         }
+        return advancedFilter.isActive
+            ? genreBooks.filter { advancedFilter.matches($0) } : genreBooks
     }
 
     /// Keyword section: substring title/author matches, in the chosen sort.
     var titleAuthorBooks: [Book] {
         filteredBooks.matching(query).sorted(by: sort)
+    }
+
+    /// Advanced-filter options with counts, from the whole library so
+    /// options don't vanish as other filters narrow the list.
+    var finishedYearCounts: [(year: Int, count: Int)] {
+        var counts: [Int: Int] = [:]
+        for book in books {
+            if let finished = book.finishedReadingAt {
+                counts[Calendar.current.component(.year, from: finished), default: 0] += 1
+            }
+        }
+        return counts.sorted { $0.key > $1.key }.map { (year: $0.key, count: $0.value) }
+    }
+
+    var tagCounts: [(tag: String, count: Int)] {
+        var counts: [String: Int] = [:]
+        for book in books {
+            for tag in Set(book.tags) { counts[tag, default: 0] += 1 }
+        }
+        return counts.sorted { $0.value > $1.value || ($0.value == $1.value && $0.key < $1.key) }
+            .map { (tag: $0.key, count: $0.value) }
     }
 
     var visibleBooks: [Book] {

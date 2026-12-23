@@ -82,7 +82,7 @@ struct BookJournal: View {
     private func entryRow(_ entry: JournalEntry) -> some View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 5) {
-                Text(entry.createdAt, format: .dateTime.month().day().year().hour().minute())
+                Text("\(entry.createdAt.usDateString) \(entry.createdAt.formatted(date: .omitted, time: .shortened))")
                     .font(.caption)
                     .foregroundStyle(AppPalette.secondaryText)
                 Text(verbatim: entry.text)
