@@ -9,6 +9,9 @@ struct ReadingSession: Identifiable, Sendable {
     var endedAt: Date
     var seconds: Double
     var progressAdvanced: Double?
+    /// Majority kind of the underlying intervals by seconds (ties keep
+    /// the first interval's kind). Sessions normally don't mix kinds.
+    var kind: ReadingIntervalKind = .reading
     /// `endedAt` of each underlying interval, to delete legacy sessions
     /// that have no session ID.
     var intervalEnds: [Double]
@@ -22,6 +25,7 @@ struct ReadingSession: Identifiable, Sendable {
     struct Segment: Sendable {
         var startedAt: Double
         var endedAt: Double
+        var kind: ReadingIntervalKind = .reading
     }
 
     var id: String {
@@ -33,6 +37,7 @@ struct ReadingSession: Identifiable, Sendable {
         let endedAt: Double
         let sessionId: String?
         let progressAdvanced: Double?
+        let kind: ReadingIntervalKind
     }
 }
 
@@ -43,7 +48,7 @@ extension AppDatabase {
     func observeReadingSessions(id: String) -> AsyncValueObservation<[ReadingSession]> {
         ValueObservation.tracking { db in
             let rows = try ReadingSession.IntervalRow.fetchAll(db, sql: """
-                SELECT startedAt, endedAt, sessionId, progressAdvanced
+                SELECT startedAt, endedAt, sessionId, progressAdvanced, kind
                 FROM readingInterval WHERE bookId = ? ORDER BY endedAt
                 """, arguments: [id])
             var sessions: [ReadingSession] = []
@@ -58,7 +63,8 @@ extension AppDatabase {
                         last.progressAdvanced = (last.progressAdvanced ?? 0) + advanced
                     }
                     last.intervalEnds.append(row.endedAt)
-                    last.segments.append(.init(startedAt: row.startedAt, endedAt: row.endedAt))
+                    last.segments.append(.init(startedAt: row.startedAt, endedAt: row.endedAt,
+                                               kind: row.kind))
                     sessions[sessions.count - 1] = last
                 } else {
                     sessions.append(ReadingSession(
@@ -67,8 +73,19 @@ extension AppDatabase {
                         endedAt: Date(timeIntervalSince1970: row.endedAt),
                         seconds: row.endedAt - row.startedAt,
                         progressAdvanced: row.progressAdvanced,
+                        kind: row.kind,
                         intervalEnds: [row.endedAt],
-                        segments: [.init(startedAt: row.startedAt, endedAt: row.endedAt)]))
+                        segments: [.init(startedAt: row.startedAt, endedAt: row.endedAt,
+                                         kind: row.kind)]))
+                }
+            }
+            for index in sessions.indices {
+                let listened = sessions[index].segments
+                    .filter { $0.kind == .listened }
+                    .reduce(0) { $0 + $1.endedAt - $1.startedAt }
+                let read = sessions[index].seconds - listened
+                if listened != read {
+                    sessions[index].kind = listened > read ? .listened : .reading
                 }
             }
             return sessions.reversed()
@@ -117,10 +134,11 @@ extension AppDatabase {
             let factor = oldSpan > 0 ? newSpan / oldSpan : 1
             let mapped = session.segments.map { segment in
                 (start: newStart + (segment.startedAt - oldStart) * factor,
-                 end: newStart + (segment.endedAt - oldStart) * factor)
+                 end: newStart + (segment.endedAt - oldStart) * factor,
+                 kind: segment.kind)
             }.filter { $0.end > $0.start }
             let segments = mapped.isEmpty
-                ? [(start: newStart, end: endedAt.timeIntervalSince1970)] : mapped
+                ? [(start: newStart, end: endedAt.timeIntervalSince1970, kind: session.kind)] : mapped
             let totalSeconds = segments.reduce(0) { $0 + $1.end - $1.start }
             let sessionId = session.sessionId ?? UUID().uuidString
             for segment in segments {
@@ -132,10 +150,10 @@ extension AppDatabase {
                 }
                 try db.execute(sql: """
                     INSERT OR REPLACE INTO readingInterval
-                        (bookId, startedAt, endedAt, sessionId, progressAdvanced)
-                    VALUES (?, ?, ?, ?, ?)
+                        (bookId, startedAt, endedAt, sessionId, progressAdvanced, kind)
+                    VALUES (?, ?, ?, ?, ?, ?)
                     """, arguments: [bookID, segment.start, segment.end,
-                                      sessionId, share])
+                                      sessionId, share, segment.kind])
             }
             if isLatest {
                 let delta = (progressAdvanced ?? 0) - (session.progressAdvanced ?? 0)

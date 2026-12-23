@@ -16,6 +16,8 @@ final class ReaderModel: ObservableObject {
     @Published private(set) var state: State = .loading
     @Published private(set) var locator: Locator?
     @Published private(set) var positionCount: Int?
+    /// Publication positions (page starts), for voice page-follow.
+    private(set) var positions: [Locator] = []
     /// Toolbars start hidden so the book opens full-screen, like Apple Books and Kindle.
     @Published var chromeVisible = false
 
@@ -33,6 +35,8 @@ final class ReaderModel: ObservableObject {
     @Published var highlightPalette: HighlightPalette = HighlightPaletteStore.load()
     /// The highlight open in the editor sheet; `focusNote` puts the cursor in the note.
     @Published var editing: (id: String, focusNote: Bool)?
+    /// "Read from here" selection locator; the screen consumes and clears it.
+    @Published var readFromRequest: Locator?
     /// Whether the system is in dark mode, for the "Auto" theme.
     @Published private(set) var systemDark = false
 
@@ -137,6 +141,7 @@ final class ReaderModel: ObservableObject {
                 onReadingMovement: { [weak self] movement in self?.trackReadingMovement(movement) },
                 onHighlightSelection: { [weak self] in self?.highlightSelection(openNote: false) },
                 onNoteOnSelection: { [weak self] in self?.highlightSelection(openNote: true) },
+                onReadFromSelection: { [weak self] in self?.requestReadFromSelection() },
                 openPDFHighlight: { [weak self] point in self?.openPDFHighlight(at: point) ?? false }
             )))
             locator = initialLocation
@@ -144,7 +149,8 @@ final class ReaderModel: ObservableObject {
             observeHighlights()
             try? await environment.database.markOpened(id: book.id)
             tableOfContents = (try? await publication.tableOfContents().get()) ?? []
-            positionCount = try? await publication.positions().get().count
+            positions = (try? await publication.positions().get()) ?? []
+            positionCount = positions.isEmpty ? nil : positions.count
             if book.format == .epub {
                 readingIndexTask = Task { [weak self, tableOfContents] in
                     let index = try? await EPUBReadingIndex.load(publication: publication, contents: tableOfContents)
@@ -227,6 +233,59 @@ final class ReaderModel: ObservableObject {
         pdfView?.highlightedSelections = nil
     }
 
+    // MARK: Voice read
+
+    /// Captures the selection locator for "Read from here"; the screen
+    /// starts voice read from it and clears `readFromRequest`.
+    func requestReadFromSelection() {
+        guard let selectable = navigator as? SelectableNavigator,
+              let selection = selectable.currentSelection
+        else { return }
+        readFromRequest = selection.locator
+        selectable.clearSelection()
+    }
+
+    /// Highlights the chunk voice read is currently speaking, in its own
+    /// decoration group so user highlights and search marks are untouched.
+    /// Chunk granularity: `position.text` is the whole synthesis chunk.
+    /// Pass nil to clear.
+    func setVoiceHighlight(_ position: VoiceReadController.VoicePosition?) {
+        guard let decorable = navigator as? DecorableNavigator else { return }
+        guard let position, !position.text.isEmpty else {
+            decorable.apply(decorations: [], in: "voice")
+            return
+        }
+        let json: [String: Any] = [
+            "href": position.href,
+            "type": position.mediaType,
+            "locations": ["progression": position.progression],
+            "text": ["highlight": position.text],
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: json),
+              let string = String(data: data, encoding: .utf8),
+              let locator = try? Locator(jsonString: string)
+        else {
+            decorable.apply(decorations: [], in: "voice")
+            return
+        }
+        // App main/accent color (AppPalette.accent, sage green
+        // #526D59 light / #A4BEA0 dark) at highlight-fill opacity,
+        // chosen by reader theme since page colors are independent
+        // of app appearance. Fill only: isActive adds the underline,
+        // so it stays off, matching how user highlights are drawn.
+        let accent = UIColor(hex: palette.isDark ? "#A4BEA0" : "#526D59")
+            .withAlphaComponent(palette.isDark ? 0.35 : 0.30)
+        // Clear first: applying a same-id decoration at a new locator
+        // left the previous chunk highlighted alongside the current
+        // one. Exactly one decoration in the group, replaced per chunk.
+        decorable.apply(decorations: [], in: "voice")
+        decorable.apply(
+            decorations: [Decoration(id: "voice", locator: locator,
+                                     style: .highlight(tint: accent))],
+            in: "voice"
+        )
+    }
+
     // MARK: Navigation
 
     func go(to link: Link) {
@@ -246,10 +305,10 @@ final class ReaderModel: ObservableObject {
         return await go(to: target)
     }
 
-    func go(to target: Locator) async -> Bool {
+    func go(to target: Locator, animated: Bool = true) async -> Bool {
         guard let navigator else { return false }
         cancelReadingMovement()
-        return await navigator.go(to: target, options: .animated)
+        return await navigator.go(to: target, options: NavigatorGoOptions(animated: animated))
     }
 
     func saveReactions(_ kinds: Set<ReactionKind>, at location: Locator) async throws {

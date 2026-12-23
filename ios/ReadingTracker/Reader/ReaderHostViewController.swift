@@ -18,6 +18,8 @@ final class ReaderHostViewController: UIViewController, UIGestureRecognizerDeleg
         /// "Highlight" and "Note" in the text selection menu
         var onHighlightSelection: () -> Void
         var onNoteOnSelection: () -> Void
+        /// "Read from here" in the text selection menu
+        var onReadFromSelection: () -> Void
         /// PDF: opens the highlight under a tap (in navigator view coordinates), if any.
         var openPDFHighlight: (CGPoint) -> Bool
     }
@@ -26,6 +28,7 @@ final class ReaderHostViewController: UIViewController, UIGestureRecognizerDeleg
     static let editingActions = EditingAction.defaultActions + [
         EditingAction(title: "Highlight", action: #selector(highlightSelection)),
         EditingAction(title: "Note", action: #selector(addNoteToSelection)),
+        EditingAction(title: "Read from here", action: #selector(readFromSelection)),
     ]
 
     let navigator: VisualNavigator & UIViewController
@@ -44,6 +47,7 @@ final class ReaderHostViewController: UIViewController, UIGestureRecognizerDeleg
     // The navigator passes its custom menu actions up the responder chain to here.
     @objc func highlightSelection() { actions.onHighlightSelection() }
     @objc func addNoteToSelection() { actions.onNoteOnSelection() }
+    @objc func readFromSelection() { actions.onReadFromSelection() }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }

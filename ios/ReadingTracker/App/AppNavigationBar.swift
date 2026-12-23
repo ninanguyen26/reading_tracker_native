@@ -102,6 +102,7 @@ private struct CenterNotch: Shape {
 struct AppSettingsView: View {
     @State private var settings = ReaderSettingsStore.load()
     @State private var showingPreferences = false
+    @State private var showingVoiceReading = false
     @State private var activePalette = HighlightPaletteStore.load()
     @State private var paletteExpanded = false
 
@@ -110,6 +111,12 @@ struct AppSettingsView: View {
             Section("Reading") {
                 Button { showingPreferences = true } label: {
                     Label("Reading Preferences", systemImage: "textformat.size")
+                }
+            }
+            .listRowBackground(AppPalette.surface)
+            Section("Voice Reading") {
+                Button { showingVoiceReading = true } label: {
+                    Label("Voice Reading", systemImage: "speaker.wave.2")
                 }
             }
             .listRowBackground(AppPalette.surface)
@@ -175,6 +182,10 @@ struct AppSettingsView: View {
         }
         .sheet(isPresented: $showingPreferences) {
             ReaderSettingsSheet(settings: $settings, format: .epub)
+        }
+        .sheet(isPresented: $showingVoiceReading) {
+            VoiceReadingSettingsSheet()
+                .presentationDetents([.large])
         }
         .onChange(of: settings) { ReaderSettingsStore.save($0) }
     }

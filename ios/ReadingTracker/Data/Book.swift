@@ -184,6 +184,8 @@ struct Book: Codable, Identifiable, Hashable, Sendable, FetchableRecord, Persist
     var personalThoughts: String? = nil
     var personalMoods: [BookMood]? = nil
     var fileHash: String? = nil
+    /// Per-book voice-read voice; nil uses the Settings default.
+    var voiceReadVoice: String? = nil
 
     enum Columns {
         static let title = Column(CodingKeys.title)

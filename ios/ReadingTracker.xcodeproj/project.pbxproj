@@ -36,7 +36,9 @@
 		33D73BACFF71F44B84D8E8AF /* Book.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57E1F79A97D27D4447D2633D /* Book.swift */; };
 		362C7A311E0363359F051B62 /* YearlyReadingHeatMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8397EEC1B8E63F1517A7FC6A /* YearlyReadingHeatMap.swift */; };
 		3905EC8979A9CF1DD357F68D /* ReactionPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 608E929410FB1CDF3C0380E9 /* ReactionPicker.swift */; };
-		DB928D9C78B74F9E8F145F5F /* VoiceReadPrototype.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE2AE93BBA67468A9DAEE00D /* VoiceReadPrototype.swift */; };
+		DB928D9C78B74F9E8F145F5F /* VoiceReadController.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE2AE93BBA67468A9DAEE00D /* VoiceReadController.swift */; };
+		5C7EA9576380D1A68FA217AB /* VoicePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFD881E57E8BF05AE531BDF /* VoicePickerView.swift */; };
+		8E038CE85F277CA0DD964522 /* VoiceReadingSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A82D3876FA5319AD5ADFA4D3 /* VoiceReadingSettingsSheet.swift */; };
 		5DFFC99A08084C8CBC672AE9 /* FluidAudio in Frameworks */ = {isa = PBXBuildFile; productRef = BE0539D7F03044118BA31413 /* FluidAudio */; };
 		3DB19DA3E73C16BD55F03487 /* HighlightUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6BBC66870CACFEC55B01ED1 /* HighlightUITests.swift */; };
 		4B620881EED7165C68C506B7 /* BookDetailsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FF2E3868CED4DFFD0FBB97D /* BookDetailsScreen.swift */; };
@@ -183,7 +185,9 @@
 		57E1F79A97D27D4447D2633D /* Book.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Book.swift; sourceTree = "<group>"; };
 		5A8E3541120C6EBC8D17DEE0 /* BookPageCountTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookPageCountTests.swift; sourceTree = "<group>"; };
 		608E929410FB1CDF3C0380E9 /* ReactionPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReactionPicker.swift; sourceTree = "<group>"; };
-		FE2AE93BBA67468A9DAEE00D /* VoiceReadPrototype.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceReadPrototype.swift; sourceTree = "<group>"; };
+		FE2AE93BBA67468A9DAEE00D /* VoiceReadController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceReadController.swift; sourceTree = "<group>"; };
+		5FFD881E57E8BF05AE531BDF /* VoicePickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoicePickerView.swift; sourceTree = "<group>"; };
+		A82D3876FA5319AD5ADFA4D3 /* VoiceReadingSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceReadingSettingsSheet.swift; sourceTree = "<group>"; };
 		61F5DB0EE19977F35F36D56D /* ReaderSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderSettingsSheet.swift; sourceTree = "<group>"; };
 		63C0D5879E2D17585696C5BA /* SearchSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchSheet.swift; sourceTree = "<group>"; };
 		642A2B8DAC3D3E23FE97EBA7 /* HighlightSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HighlightSheet.swift; sourceTree = "<group>"; };
@@ -310,6 +314,7 @@
 				9E3B991B57AE0BB530CF5338 /* ReadingTrackerApp.swift */,
 				8397EEC1B8E63F1517A7FC6A /* YearlyReadingHeatMap.swift */,
 				C042C2E73AD65F1A0A59F259 /* YearlyReadingTime.swift */,
+				A82D3876FA5319AD5ADFA4D3 /* VoiceReadingSettingsSheet.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -458,7 +463,8 @@
 				57D11396EA48A889334C15C9 /* ReaderScreen.swift */,
 				61F5DB0EE19977F35F36D56D /* ReaderSettingsSheet.swift */,
 				63C0D5879E2D17585696C5BA /* SearchSheet.swift */,
-				FE2AE93BBA67468A9DAEE00D /* VoiceReadPrototype.swift */,
+				FE2AE93BBA67468A9DAEE00D /* VoiceReadController.swift */,
+				5FFD881E57E8BF05AE531BDF /* VoicePickerView.swift */,
 			);
 			path = Reader;
 			sourceTree = "<group>";
@@ -701,7 +707,7 @@
 				0F4113F4F241F8086C91F514 /* BookStorage.swift in Sources */,
 				7B8DAF3E2B3F872BAECFF8C4 /* Bookmark.swift in Sources */,
 				CF27BC7AC13122FD79BB3863 /* EPUBReadingTime.swift in Sources */,
-				DB928D9C78B74F9E8F145F5F /* VoiceReadPrototype.swift in Sources */,
+				DB928D9C78B74F9E8F145F5F /* VoiceReadController.swift in Sources */,
 				C8048120E77490564DD4AAE2 /* FinishedGenresChart.swift in Sources */,
 				F9AE9FDDB3B98E627F94B890 /* GoogleBooks.swift in Sources */,
 				59A16A2D5002DF5A54C7C8EB /* Hardcover.swift in Sources */,
@@ -747,6 +753,8 @@
 				0DAACDD9F1D9BF28A01EF186 /* TagsEditor.swift in Sources */,
 				362C7A311E0363359F051B62 /* YearlyReadingHeatMap.swift in Sources */,
 				DDE1A3E3B5190E4926C41176 /* YearlyReadingTime.swift in Sources */,
+				5C7EA9576380D1A68FA217AB /* VoicePickerView.swift in Sources */,
+				8E038CE85F277CA0DD964522 /* VoiceReadingSettingsSheet.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

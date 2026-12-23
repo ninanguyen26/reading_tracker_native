@@ -7,9 +7,15 @@ private let readerToolbarButtonWidth: CGFloat = 44
 
 struct ReaderScreen: View {
     @StateObject private var model: ReaderModel
-    /// Voice-read prototype; a singleton so playback survives leaving the reader.
-    @ObservedObject private var voice = VoiceReadPrototype.shared
+    /// Voice read; a singleton so playback survives leaving the reader.
+    @ObservedObject private var voice = VoiceReadController.shared
     @State private var showingVoiceDownload = false
+    /// Per-book voice choice. `model.book` is immutable, so the picker
+    /// writes here (and persists to the DB); start reads this, not the
+    /// possibly-stale book value.
+    @State private var selectedVoiceID: String
+    /// "Read from here" locator waiting on the download prompt.
+    @State private var pendingVoiceLocator: Locator?
     @Binding private var readerJump: Locator?
     private let initialLocation: Locator?
     private let onShowDetails: () -> Void
@@ -27,17 +33,29 @@ struct ReaderScreen: View {
     @State private var reactionSaveFailed = false
     @State private var compactToolbar = false
     @State private var isVisible = false
+    /// Chunk identity of the applied voice highlight, so interpolated
+    /// position ticks don't re-apply the same decoration.
+    @State private var voiceHighlightKey: String?
+    /// Last follow target navigated to. Position ticks publish ~3x/sec
+    /// with the same chunk-end target; without this, ticks would
+    /// repeat-go. Also means a manual page flip away isn't fought
+    /// until the next chunk. Cleared on catch-up (sheet close,
+    /// foreground, reappear) and whenever follow is gated off.
+    @State private var lastVoiceFollowTarget: String?
     @State private var readingSince: Date?
     @State private var readingSessionID = UUID().uuidString
 
     private var isReading: Bool {
         guard case .ready = model.state else { return false }
+        // While voice read is playing (any book) the controller logs the
+        // listening time; counting visual reading too would double-count.
+        // Paused voice counts as normal reading.
         return isVisible && scenePhase == .active && sheet == nil && model.editing == nil
-            && !readerJumpFailed && !reactionSaveFailed
+            && !readerJumpFailed && !reactionSaveFailed && voice.state != .playing
     }
 
     enum Sheet: Identifiable, Hashable {
-        case settings, navigation, search
+        case settings, navigation, search, voiceRead
         case reactions(Locator)
         var id: Self { self }
     }
@@ -45,6 +63,9 @@ struct ReaderScreen: View {
     init(book: Book, environment: AppEnvironment, initialLocation: Locator?, readerJump: Binding<Locator?>,
          onShowDetails: @escaping () -> Void) {
         _model = StateObject(wrappedValue: ReaderModel(book: book, environment: environment))
+        _selectedVoiceID = State(initialValue: book.voiceReadVoice
+            ?? UserDefaults.standard.string(forKey: VoiceReadController.defaultVoiceStorageKey)
+            ?? "af_heart")
         _readerJump = readerJump
         self.initialLocation = initialLocation
         self.onShowDetails = onShowDetails
@@ -53,6 +74,10 @@ struct ReaderScreen: View {
     private var palette: ReaderSettings.Palette { model.palette }
 
     var body: some View {
+        lifecycleModifiers(taskModifiers(sheetModifiers(readerBase)))
+    }
+
+    private var readerBase: some View {
         ZStack {
             (model.book.format == .pdf ? palette.surround : palette.background).ignoresSafeArea()
             switch model.state {
@@ -92,6 +117,10 @@ struct ReaderScreen: View {
         .toolbarColorScheme(palette.isDark ? .dark : .light, for: .navigationBar)
         .statusBarHidden(!model.chromeVisible)
         .animation(.easeInOut(duration: 0.2), value: model.chromeVisible)
+    }
+
+    private func sheetModifiers<Content: View>(_ content: Content) -> some View {
+        content
         .sheet(item: $sheet) { sheet in
             switch sheet {
             case .settings:
@@ -100,6 +129,8 @@ struct ReaderScreen: View {
                 NavigationSheet(model: model)
             case .search:
                 SearchSheet(model: model)
+            case .voiceRead:
+                voiceReadSheet
             case .reactions(let location):
                 ReactionPicker { kinds in
                     try await saveReactions(kinds, at: location)
@@ -112,6 +143,10 @@ struct ReaderScreen: View {
                     .id(highlight.id)
             }
         }
+    }
+
+    private func taskModifiers<Content: View>(_ content: Content) -> some View {
+        content
         .task {
             model.setSystemDark(colorScheme == .dark)
             await model.load(startingAt: initialLocation)
@@ -135,21 +170,43 @@ struct ReaderScreen: View {
         .alert("Couldn’t save your reaction", isPresented: $reactionSaveFailed) {
             Button("OK", role: .cancel) {}
         }
-        .alert("Download voice model (\(VoiceReadPrototype.modelDownloadSizeMB)MB) to use voice read?",
+        .alert("Download voice model (\(VoiceReadController.modelDownloadSizeMB)MB) to use voice read?",
                isPresented: $showingVoiceDownload) {
-            Button("Download") { startVoiceRead() }
-            Button("Cancel", role: .cancel) {}
+            Button("Download") {
+                let pending = pendingVoiceLocator
+                pendingVoiceLocator = nil
+                startVoiceRead(from: pending)
+            }
+            Button("Cancel", role: .cancel) { pendingVoiceLocator = nil }
         }
         .alert("Voice read failed", isPresented: voiceFailureBinding) {
             Button("OK", role: .cancel) { voice.clearFailure() }
         } message: {
             Text(voice.failureMessage ?? "")
         }
+    }
+
+    private func lifecycleModifiers<Content: View>(_ content: Content) -> some View {
+        content
         .onChange(of: colorScheme) { _, newValue in model.setSystemDark(newValue == .dark) }
         .onChange(of: voice.position) { _, _ in followVoiceRead() }
+        .onChange(of: voice.state) { _, _ in updateVoiceHighlight() }
+        .onChange(of: voice.bookID) { _, _ in updateVoiceHighlight() }
+        .onChange(of: sheet) { _, newSheet in
+            // Catch up to the voice once a sheet closes; followVoiceRead
+            // itself no-ops while a sheet is open.
+            if newSheet == nil {
+                followVoiceRead(force: true)
+            }
+        }
+        .onChange(of: model.readFromRequest) { _, request in
+            guard let request else { return }
+            model.readFromRequest = nil
+            handleReadFromHere(request)
+        }
         .onAppear {
             isVisible = true
-            followVoiceRead()
+            followVoiceRead(force: true)
         }
         .onDisappear {
             isVisible = false
@@ -159,7 +216,7 @@ struct ReaderScreen: View {
             if phase != .active {
                 endReadingSession()
             } else {
-                followVoiceRead()
+                followVoiceRead(force: true)
             }
         }
         .onChange(of: isReading) { _, reading in
@@ -380,8 +437,14 @@ struct ReaderScreen: View {
             .accessibilityIdentifier("position-slider")
             HStack {
                 voiceReadButton
+                if voiceSupported {
+                    voiceSpeedMenu
+                    voicePickerButton
+                }
                 readerClock
-                Text(model.chapterTitle ?? "").lineLimit(1)
+                Text(model.chapterTitle ?? "")
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                 Spacer(minLength: 8)
                 if let scrubbing {
                     progressText(scrubbing.formatted(.percent.precision(.fractionLength(0))))
@@ -400,20 +463,21 @@ struct ReaderScreen: View {
         .environment(\.colorScheme, palette.isDark ? .dark : .light)
     }
 
-    // MARK: Voice read (prototype)
+    // MARK: Voice read
 
-    /// Kokoro language for this book, or nil when the book's language is
-    /// unsupported (no voice read). Unknown language is allowed as English.
-    private var voiceLanguage: String? {
-        let supported: Set<String> = ["en", "es", "fr", "hi", "it", "ja", "pt", "zh", "ko"]
-        guard let tag = model.book.languages.first else { return "en" }
-        let code = tag.lowercased().split(separator: "-").first.map(String.init) ?? tag.lowercased()
-        return supported.contains(code) ? code : nil
+    /// Kokoro variant for this book, or nil when the book's language is
+    /// unsupported (no voice read controls). Unknown language is English.
+    private var voiceVariant: VoiceReadVariant? {
+        VoiceReadVariant.variant(forLanguageTag: model.book.languages.first)
+    }
+
+    private var voiceSupported: Bool {
+        model.book.format == .epub && voiceVariant != nil
     }
 
     @ViewBuilder
     private var voiceReadButton: some View {
-        if model.book.format == .epub, voiceLanguage != nil {
+        if voiceSupported {
             let isThisBook = voice.bookID == model.book.id
             Button {
                 if isThisBook, voice.state == .playing || voice.state == .paused {
@@ -443,17 +507,20 @@ struct ReaderScreen: View {
         }
     }
 
-    private func startVoiceRead() {
-        guard let publication = model.publication, let locator = model.locator,
-              let language = voiceLanguage else { return }
+    private func startVoiceRead(from override: Locator? = nil) {
+        guard voiceSupported, let publication = model.publication,
+              let locator = override ?? model.locator else { return }
         let book = model.book
-        let chapterTitle = model.chapterTitle
+        let chapterTitle = override?.title ?? model.chapterTitle
+        let voiceID = selectedVoiceID
         Task {
             await voice.start(
                 bookID: book.id,
                 bookTitle: book.title,
                 chapterTitle: chapterTitle,
-                language: language,
+                language: book.languages.first,
+                voiceID: voiceID,
+                database: model.environmentDatabase,
                 publication: publication,
                 href: locator.href,
                 progression: locator.locations.progression ?? 0
@@ -461,32 +528,208 @@ struct ReaderScreen: View {
         }
     }
 
-    /// Turns pages to follow voice read: on every chunk publish, on
-    /// reappearing, and on returning to foreground. The controller keeps
-    /// publishing while backgrounded, so the reader lands where the voice
-    /// is. No navigation while a sheet is open, scrubbing, or editing.
-    private func followVoiceRead() {
+    /// "Read from here": start at the selection, through the download
+    /// prompt first when the model isn't on disk yet. Inert for PDF and
+    /// unsupported languages (the menu item is shared with those).
+    private func handleReadFromHere(_ locator: Locator) {
+        guard voiceSupported else { return }
+        let isThisBookActive = voice.bookID == model.book.id
+            && (voice.state == .playing || voice.state == .paused)
+        if voice.isModelDownloaded || isThisBookActive {
+            startVoiceRead(from: locator)
+        } else {
+            pendingVoiceLocator = locator
+            showingVoiceDownload = true
+        }
+    }
+
+    private func speedLabel(_ speed: Double) -> String {
+        speed.formatted(.number.precision(.fractionLength(0...2))) + "×"
+    }
+
+    private var voiceSpeedMenu: some View {
+        Menu {
+            ForEach(VoiceReadController.speedSteps, id: \.self) { step in
+                Button {
+                    voice.setSpeed(step)
+                } label: {
+                    if step == voice.speed {
+                        Label(speedLabel(step), systemImage: "checkmark")
+                    } else {
+                        Text(speedLabel(step))
+                    }
+                }
+            }
+        } label: {
+            Text(speedLabel(voice.speed))
+                .monospacedDigit()
+                .lineLimit(1)
+                .frame(minWidth: 36, minHeight: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityLabel("Voice read speed")
+        .accessibilityValue(speedLabel(voice.speed))
+        .accessibilityIdentifier("voice-read-speed")
+    }
+
+    private var voicePickerButton: some View {
+        Button { sheet = .voiceRead } label: {
+            Image(systemName: "person.wave.2")
+                .font(.system(size: 14))
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityLabel("Voice read voice")
+        .accessibilityIdentifier("voice-read-voice")
+    }
+
+    private var voiceReadSheet: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    VoicePickerView(selectedVoiceID: selectedVoiceID, onSelect: selectVoice)
+                } header: {
+                    Text("Voice")
+                } footer: {
+                    if voiceVariant != .english {
+                        Text("Voice choice applies to English books. This book is read in its language's default voice.")
+                    }
+                }
+                if voice.bookID == model.book.id,
+                   voice.state == .playing || voice.state == .paused {
+                    Section {
+                        Button("Stop voice read", role: .destructive) {
+                            voice.stop()
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Voice Read")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { sheet = nil }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func selectVoice(_ voiceID: String) {
+        selectedVoiceID = voiceID
+        let database = model.environmentDatabase
+        let bookID = model.book.id
+        Task { try? await database.setVoiceReadVoice(id: bookID, voice: voiceID) }
+        // Live-switch when this book is the one playing/paused (the
+        // controller itself ignores this for non-English variants);
+        // otherwise the persisted choice applies on next start.
+        if voice.bookID == bookID, voice.state == .playing || voice.state == .paused {
+            voice.setVoice(voiceID)
+        }
+    }
+
+    /// Keeps the spoken-chunk highlight in sync: shown only while this
+    /// book is playing/paused, cleared when idle/stopped/other book.
+    private func updateVoiceHighlight() {
+        if voice.bookID == model.book.id,
+           voice.state == .playing || voice.state == .paused,
+           let position = voice.position {
+            // Highlight stays on the audible chunk; interpolated ticks
+            // inside the same chunk must not re-apply the decoration.
+            let key = "\(position.href)|\(position.progression)|\(position.text)"
+            guard key != voiceHighlightKey else { return }
+            voiceHighlightKey = key
+            model.setVoiceHighlight(position)
+        } else {
+            voiceHighlightKey = nil
+            model.setVoiceHighlight(nil)
+        }
+    }
+
+    /// Follows voice read on every position publish (~3x/sec while
+    /// playing, interpolated inside the chunk), on reappearing, and on
+    /// returning to foreground. No navigation while a sheet is open,
+    /// scrubbing, or editing. Non-animated so the highlight decoration
+    /// can't interrupt the turn; highlight applied after navigation,
+    /// so callers don't pair this with updateVoiceHighlight().
+    ///
+    /// Pages mode: navigate to the chunk's end progression (the
+    /// mechanism that flipped reliably, ~1 sentence late); Readium
+    /// snaps to the page containing it. The positions/page-range
+    /// version never flipped — positions progression and extracted-
+    /// text progression are different units. Scroll mode: only scroll
+    /// when the audible position nears the visible bottom, landing
+    /// the chunk ~30% down the screen instead of pinned to the top
+    /// edge every chunk. `force` clears the last-target dedupe for
+    /// catch-up after a sheet/foreground/reappear.
+    private func followVoiceRead(force: Bool = false) {
+        if force { lastVoiceFollowTarget = nil }
         guard isVisible, scenePhase == .active, sheet == nil, scrubbing == nil,
               model.editing == nil, voice.bookID == model.book.id,
               voice.state == .playing || voice.state == .paused,
               let position = voice.position
-        else { return }
-        if let current = model.locator,
-           current.href.string == position.href,
-           let progression = current.locations.progression,
-           abs(progression - position.progression) < 0.01 {
+        else {
+            lastVoiceFollowTarget = nil
+            updateVoiceHighlight()
             return
         }
+        let audible = position.audibleProgression
+        let current = model.locator
+        let sameResource = current?.href.removingFragment().string == position.href
+        let currentProgression = sameResource ? current?.locations.progression : nil
+        let targetProgression: Double?
+        if model.settings.scroll {
+            // Visible span estimate: ~1400 chars at font size 1.0.
+            let span = min(0.5, max(0.002,
+                (1400 / max(model.settings.fontSize, 0.1))
+                    / Double(max(position.resourceCharCount, 1))))
+            if let top = currentProgression,
+               audible >= top, audible < top + span * 0.75 {
+                targetProgression = nil // comfortably in view
+            } else {
+                targetProgression = max(0, position.progression - span * 0.3)
+            }
+        } else {
+            // Chunk end, not audible spot: navigating to the audible
+            // progression every tick fights Readium's page snapping;
+            // chunk end flips once per chunk, ~1 sentence late.
+            if let currentProgression,
+               abs(currentProgression - position.endProgression) < 0.0005 {
+                targetProgression = nil
+            } else {
+                targetProgression = position.endProgression
+            }
+        }
+        guard let targetProgression else {
+            updateVoiceHighlight()
+            return
+        }
+        let targetKey = "\(position.href)|\(targetProgression)"
+        guard targetKey != lastVoiceFollowTarget else {
+            updateVoiceHighlight()
+            return
+        }
+        lastVoiceFollowTarget = targetKey
         let json: [String: Any] = [
             "href": position.href,
             "type": position.mediaType,
-            "locations": ["progression": position.progression],
+            "locations": ["progression": targetProgression],
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: json),
               let string = String(data: data, encoding: .utf8),
               let target = try? Locator(jsonString: string)
-        else { return }
-        Task { _ = await model.go(to: target) }
+        else {
+            updateVoiceHighlight()
+            return
+        }
+        Task {
+            _ = await model.go(to: target, animated: false)
+            updateVoiceHighlight()
+        }
     }
 
     /// Jumps once the slider settles. Not every way of moving a slider ends with

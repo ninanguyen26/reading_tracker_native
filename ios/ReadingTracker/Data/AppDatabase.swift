@@ -1,10 +1,17 @@
 import Foundation
 import GRDB
 
+/// How a reading interval was consumed: read on screen/page, or listened
+/// to via voice-read. Listening counts toward time stats but not pace.
+enum ReadingIntervalKind: String, Codable, DatabaseValueConvertible, Sendable {
+    case reading, listened
+}
+
 struct ReadingTotals: Decodable, FetchableRecord, Sendable {
     let booksRead: Int
     let pagesRead: Double?
     let readingSeconds: TimeInterval
+    let listeningSeconds: TimeInterval
     let averageFinishSeconds: TimeInterval?
 }
 
@@ -379,6 +386,13 @@ final class AppDatabase: Sendable {
                     hardcoverRatingsCount = NULL
                 """)
         }
+        migrator.registerMigration("v37-voice-read") { db in
+            try db.alter(table: "book") { $0.add(column: "voiceReadVoice", .text) }
+            try db.alter(table: "readingInterval") {
+                $0.add(column: "kind", .text).notNull()
+                    .defaults(to: ReadingIntervalKind.reading.rawValue)
+            }
+        }
         return migrator
     }
 
@@ -514,16 +528,24 @@ final class AppDatabase: Sendable {
         }
     }
 
+    func setVoiceReadVoice(id: String, voice: String?) async throws {
+        try await writer.write { db in
+            try db.execute(sql: "UPDATE book SET voiceReadVoice = ? WHERE id = ?",
+                           arguments: [voice, id])
+        }
+    }
+
     func recordReading(id: String, from start: Date, to end: Date,
-                       sessionID: String? = nil, progressAdvanced: Double? = nil) async throws {
+                       sessionID: String? = nil, progressAdvanced: Double? = nil,
+                       kind: ReadingIntervalKind = .reading) async throws {
         guard end > start else { return }
         try await writer.write { db in
             try db.execute(sql: """
-                INSERT INTO readingInterval (bookId, startedAt, endedAt, sessionId, progressAdvanced)
-                SELECT id, ?, ?, ?, ? FROM book WHERE id = ?
+                INSERT INTO readingInterval (bookId, startedAt, endedAt, sessionId, progressAdvanced, kind)
+                SELECT id, ?, ?, ?, ?, ? FROM book WHERE id = ?
                 ON CONFLICT(bookId, endedAt) DO NOTHING
                 """, arguments: [start.timeIntervalSince1970, end.timeIntervalSince1970,
-                                  sessionID, progressAdvanced, id])
+                                  sessionID, progressAdvanced, kind, id])
         }
     }
 
@@ -546,11 +568,11 @@ final class AppDatabase: Sendable {
                     ? progressAdvanced * segment.end.timeIntervalSince(segment.start) / totalSeconds
                     : 0
                 try db.execute(sql: """
-                    INSERT INTO readingInterval (bookId, startedAt, endedAt, sessionId, progressAdvanced)
-                    SELECT id, ?, ?, ?, ? FROM book WHERE id = ?
+                    INSERT INTO readingInterval (bookId, startedAt, endedAt, sessionId, progressAdvanced, kind)
+                    SELECT id, ?, ?, ?, ?, ? FROM book WHERE id = ?
                     ON CONFLICT(bookId, endedAt) DO NOTHING
                     """, arguments: [segment.start.timeIntervalSince1970, segment.end.timeIntervalSince1970,
-                                      sessionID, share, id])
+                                      sessionID, share, ReadingIntervalKind.reading, id])
             }
             try db.execute(sql: """
                 UPDATE book SET progression = ?, lastOpenedAt = ?,
@@ -588,9 +610,11 @@ final class AppDatabase: Sendable {
                            WHEN sessionId IS NULL AND
                                 (previousEnd IS NULL OR previousSession IS NOT NULL OR startedAt > previousEnd)
                            THEN 1 END) AS sessions,
-                       COALESCE(SUM(CASE WHEN progressAdvanced IS NOT NULL THEN endedAt - startedAt END), 0)
+                       COALESCE(SUM(CASE WHEN kind = 'reading' AND progressAdvanced IS NOT NULL
+                                         THEN endedAt - startedAt END), 0)
                            AS measuredSeconds,
-                       COALESCE(SUM(progressAdvanced), 0) AS progressAdvanced
+                       COALESCE(SUM(CASE WHEN kind = 'reading' THEN progressAdvanced END), 0)
+                           AS progressAdvanced
                 FROM intervals
                 """, arguments: [id])[0]
         }
@@ -601,13 +625,16 @@ final class AppDatabase: Sendable {
         try await writer.read { db in
             try ReadingPaceStats.fetchAll(db, sql: """
                 SELECT
-                  COALESCE(SUM(CASE WHEN readingInterval.bookId = ? AND progressAdvanced IS NOT NULL
+                  COALESCE(SUM(CASE WHEN readingInterval.bookId = ? AND kind = 'reading'
+                                         AND progressAdvanced IS NOT NULL
                                     THEN endedAt - startedAt END), 0) AS bookMeasuredSeconds,
-                  COALESCE(SUM(CASE WHEN readingInterval.bookId = ?
+                  COALESCE(SUM(CASE WHEN readingInterval.bookId = ? AND kind = 'reading'
                                     THEN progressAdvanced END), 0) AS bookProgress,
-                  COALESCE(SUM(CASE WHEN pageCount > 0 AND progressAdvanced IS NOT NULL
+                  COALESCE(SUM(CASE WHEN pageCount > 0 AND kind = 'reading'
+                                         AND progressAdvanced IS NOT NULL
                                     THEN pageCount * progressAdvanced END), 0) AS overallPages,
-                  COALESCE(SUM(CASE WHEN pageCount > 0 AND progressAdvanced IS NOT NULL
+                  COALESCE(SUM(CASE WHEN pageCount > 0 AND kind = 'reading'
+                                         AND progressAdvanced IS NOT NULL
                                     THEN endedAt - startedAt END), 0) AS overallMeasuredSeconds
                 FROM readingInterval JOIN book ON book.id = readingInterval.bookId
                 WHERE endedAt > startedAt
@@ -623,7 +650,7 @@ final class AppDatabase: Sendable {
                 reading AS (
                     SELECT min(endedAt, coalesce(endSeconds, endedAt))
                            - max(startedAt, coalesce(startSeconds, startedAt)) AS seconds,
-                           endedAt - startedAt AS intervalSeconds, progressAdvanced, pageCount
+                           endedAt - startedAt AS intervalSeconds, progressAdvanced, pageCount, kind
                     FROM readingInterval JOIN book ON book.id = readingInterval.bookId CROSS JOIN period
                     WHERE endedAt > startedAt
                         AND (selectedStatus IS NULL OR book.readingStatus = selectedStatus)
@@ -637,8 +664,9 @@ final class AppDatabase: Sendable {
                         AND (startDate IS NULL OR (finishedReadingAt >= startDate AND finishedReadingAt < endDate))
                 )
                 SELECT (SELECT booksRead FROM completed) AS booksRead,
-                       SUM(CASE WHEN pageCount > 0 THEN pageCount * progressAdvanced * seconds / intervalSeconds END) AS pagesRead,
-                       coalesce(SUM(seconds), 0) AS readingSeconds,
+                       SUM(CASE WHEN kind = 'reading' AND pageCount > 0 THEN pageCount * progressAdvanced * seconds / intervalSeconds END) AS pagesRead,
+                       coalesce(SUM(CASE WHEN kind = 'reading' THEN seconds END), 0) AS readingSeconds,
+                       coalesce(SUM(CASE WHEN kind = 'listened' THEN seconds END), 0) AS listeningSeconds,
                        (SELECT averageFinishSeconds FROM completed) AS averageFinishSeconds
                 FROM reading
                 """, arguments: [interval?.start.timeIntervalSince1970, interval?.end.timeIntervalSince1970,

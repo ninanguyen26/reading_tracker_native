@@ -478,39 +478,32 @@ private struct ReadingTotalsCards: View {
                     pagesCard()
                     card("Avg Rating", value: averageRatingLabel)
                 }
-                grid(2) {
-                    card("Reading Time", value: totals.map { readingDurationLabel($0.readingSeconds) })
-                    card("Avg Time to Finish", value: medianDurationLabel)
-                }
+                timeCards()
+                card("Avg Time to Finish", value: medianDurationLabel)
             case .tbr:
                 grid(3) {
                     card(interval == nil ? "TBR Books" : "Books Added", value: eventBooks.count.formatted())
                     card("Total Pages", value: totalPageCountLabel)
                     card("Avg. Length", value: averagePageCountLabel, accessibilityTitle: "Average book length")
                 }
+                timeCards()
             case .reading:
-                grid(3) {
+                grid(2) {
                     card("Reading Books", value: eventBooks.count.formatted())
                     card("Pages Read", value: pageCountLabel, accessibilityTitle: "Estimated pages read")
-                    card("Time Spent", value: totals.map { readingDurationLabel($0.readingSeconds) })
                 }
+                timeCards()
             case .dnf:
                 grid(3) {
                     card("DNF Books", value: eventBooks.count.formatted())
                     pagesCard()
                     card("Avg Rating", value: averageRatingLabel)
                 }
-                grid(2) {
-                    card("Reading Time", value: totals.map { readingDurationLabel($0.readingSeconds) })
-                    card("Avg Time Before DNF", value: medianDurationLabel)
-                }
+                timeCards()
+                card("Avg Time Before DNF", value: medianDurationLabel)
             }
         }
         .task(id: "\(scope.id)-\(interval?.start.timeIntervalSince1970 ?? -1)") {
-            guard scope != .tbr else {
-                totals = nil
-                return
-            }
             do {
                 for try await totals in database.observeReadingTotals(in: interval, status: scope.status) {
                     self.totals = totals
@@ -525,6 +518,16 @@ private struct ReadingTotalsCards: View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 8), count: columns), spacing: 8) {
             content()
         }
+    }
+
+    /// Reading and Listening side by side, Total Time full-width below.
+    /// Always shown in every scope, including zero Listening.
+    @ViewBuilder private func timeCards() -> some View {
+        grid(2) {
+            card("Reading", value: totals.map { readingDurationLabel($0.readingSeconds) })
+            card("Listening", value: totals.map { readingDurationLabel($0.listeningSeconds) })
+        }
+        card("Total Time", value: totals.map { readingDurationLabel($0.readingSeconds + $0.listeningSeconds) })
     }
 
     private var averageRatingLabel: String? {
