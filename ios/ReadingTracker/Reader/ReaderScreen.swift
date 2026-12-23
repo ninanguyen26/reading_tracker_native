@@ -615,7 +615,10 @@ struct ReaderScreen: View {
                 database: model.environmentDatabase,
                 publication: publication,
                 href: locator.href,
-                progression: locator.locations.progression ?? 0
+                progression: locator.locations.progression ?? 0,
+                coverURL: book.coverFileName.map {
+                    BookStorage.default.url(for: $0)
+                }
             )
         }
     }

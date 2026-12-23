@@ -4,6 +4,7 @@ import FluidAudio
 import MediaPlayer
 import NaturalLanguage
 import ReadiumShared
+import UIKit
 
 /// One selectable English voice for voice read.
 struct VoiceReadVoice: Identifiable, Hashable {
@@ -185,6 +186,10 @@ final class VoiceReadController: ObservableObject {
     private var publication: Publication?
     private var bookTitle = ""
     private var chapterTitle = ""
+    /// Lock-screen cover artwork, built once at start from the book's
+    /// cover file (nil when the book has none). Included in every
+    /// Now Playing rebuild; cleared on stop/book switch.
+    private var nowPlayingArtwork: MPMediaItemArtwork?
     private var variant: VoiceReadVariant = .english
     /// Voice actually synthesized for the active book (the selected
     /// English voice, or the variant default for other languages).
@@ -402,12 +407,14 @@ final class VoiceReadController: ObservableObject {
     /// while backgrounded.
     func start(bookID: String, bookTitle: String, chapterTitle: String?, language: String?,
                voiceID: String, database: AppDatabase,
-               publication: Publication, href: AnyURL, progression: Double) async {
+               publication: Publication, href: AnyURL, progression: Double,
+               coverURL: URL?) async {
         endListeningSession()
         stopPlayback(clearNowPlaying: false)
         self.bookID = bookID
         self.bookTitle = bookTitle
         self.chapterTitle = chapterTitle ?? ""
+        nowPlayingArtwork = Self.artwork(fromCoverAt: coverURL)
         self.publication = publication
         guard let variant = VoiceReadVariant.variant(forLanguageTag: language) else {
             state = .failed("Voice read isn't available for this book's language.")
@@ -544,6 +551,7 @@ final class VoiceReadController: ObservableObject {
         chapterElapsed = 0
         playbackStarted = false
         position = nil
+        nowPlayingArtwork = nil
         if clearNowPlaying {
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
@@ -1211,7 +1219,7 @@ final class VoiceReadController: ObservableObject {
     private func updateNowPlaying() {
         guard bookID != nil else { return }
         let estimatedDuration = Double(chapterCharCount) / 13.0 / speed
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+        var info: [String: Any] = [
             MPMediaItemPropertyTitle: bookTitle,
             MPMediaItemPropertyArtist: chapterTitle,
             MPMediaItemPropertyPlaybackDuration: estimatedDuration,
@@ -1219,6 +1227,47 @@ final class VoiceReadController: ObservableObject {
             MPNowPlayingInfoPropertyPlaybackRate: state == .playing ? speed : 0.0,
             MPNowPlayingInfoPropertyIsLiveStream: false,
         ]
+        if let nowPlayingArtwork {
+            info[MPMediaItemPropertyArtwork] = nowPlayingArtwork
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    /// Builds lock-screen artwork from the book's cover file, loaded
+    /// once and downscaled to at most ~600px on the long side (EPUB
+    /// covers can be multi-megapixel). Nil when there is no cover
+    /// file or it can't be decoded — the artwork key is then omitted.
+    private static func artwork(fromCoverAt url: URL?) -> MPMediaItemArtwork? {
+        guard let url, let image = UIImage(contentsOfFile: url.path) else {
+            return nil
+        }
+        let pixelSize = CGSize(
+            width: image.size.width * image.scale,
+            height: image.size.height * image.scale
+        )
+        let longestSide = max(pixelSize.width, pixelSize.height)
+        let downscaled: UIImage
+        if longestSide > 600 {
+            let factor = 600 / longestSide
+            let targetSize = CGSize(
+                width: max(1, (pixelSize.width * factor).rounded()),
+                height: max(1, (pixelSize.height * factor).rounded())
+            )
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            downscaled = UIGraphicsImageRenderer(
+                size: targetSize, format: format
+            ).image { _ in
+                image.draw(in: CGRect(origin: .zero, size: targetSize))
+            }
+        } else {
+            downscaled = image
+        }
+        // The handler may be called off the main thread; it only
+        // returns the captured immutable image.
+        return MPMediaItemArtwork(boundsSize: downscaled.size) { _ in
+            downscaled
+        }
     }
 
     @objc private func audioInterrupted(_ notification: Notification) {
