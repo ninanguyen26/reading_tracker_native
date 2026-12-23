@@ -4,7 +4,9 @@ name: ReadingTracker
 options:
   bundleIdPrefix: com.ninanguyen26
   deploymentTarget:
-    iOS: "16.0"
+    # Raised from 16.0 for the Kokoro voice-read prototype:
+    # FluidAudio's Kokoro ANE pipeline requires iOS 18+.
+    iOS: "18.0"
   createIntermediateGroups: true
 
 settings:
@@ -20,6 +22,12 @@ packages:
   GRDB:
     url: https://github.com/groue/GRDB.swift.git
     exactVersion: 7.11.1
+  # Kokoro voice read (prototype). FluidAudio's staged 7-stage ANE
+  # pipeline replaced speech-swift's e2e model (mispronounced names,
+  # 5-second window split sentences). Exact version pinned.
+  FluidAudio:
+    url: https://github.com/FluidInference/FluidAudio.git
+    exactVersion: 0.18.8
 
 targets:
   ReadingTracker:
@@ -44,6 +52,8 @@ targets:
         product: ReadiumNavigator
       - package: GRDB
         product: GRDB
+      - package: FluidAudio
+        product: FluidAudio
       - target: ReadingTrackerWidget
         embed: true
     settings:

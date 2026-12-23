@@ -37,6 +37,11 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<!-- Voice read keeps reading after leaving the reader or locking the phone. -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<!-- Show up in "Open in…" and the share sheet for EPUB and PDF files.
 	     Books are copied into the app, so originals are never modified. -->
 	<key>CFBundleDocumentTypes</key>

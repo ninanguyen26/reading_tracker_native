@@ -7,6 +7,9 @@ private let readerToolbarButtonWidth: CGFloat = 44
 
 struct ReaderScreen: View {
     @StateObject private var model: ReaderModel
+    /// Voice-read prototype; a singleton so playback survives leaving the reader.
+    @ObservedObject private var voice = VoiceReadPrototype.shared
+    @State private var showingVoiceDownload = false
     @Binding private var readerJump: Locator?
     private let initialLocation: Locator?
     private let onShowDetails: () -> Void
@@ -72,47 +75,8 @@ struct ReaderScreen: View {
                     .accessibilityIdentifier("reader-content")
             }
         }
-        .overlay(alignment: .top) {
-            VStack(spacing: 0) {
-                if model.chromeVisible {
-                    Text(model.book.title)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .frame(maxWidth: .infinity)
-                        .background(.bar, ignoresSafeAreaEdges: .top)
-                        .environment(\.colorScheme, palette.isDark ? .dark : .light)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("reader-title")
-                        .allowsHitTesting(false)
-                        .transition(.opacity)
-                }
-                if model.search.selected != nil && sheet == nil {
-                    searchChip
-                        .padding(.top, model.chromeVisible ? 8 : 4)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
-            }
-        }
-        .overlay(alignment: .bottom) {
-            VStack(spacing: 8) {
-                if showingReactionConfirmation, sheet == nil {
-                    Label("Reaction saved", systemImage: "checkmark")
-                        .font(.footnote.weight(.semibold))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(.regularMaterial, in: Capsule())
-                        .environment(\.colorScheme, palette.isDark ? .dark : .light)
-                        .allowsHitTesting(false)
-                }
-                if model.chromeVisible, case .ready = model.state {
-                    bottomBar.transition(.move(edge: .bottom).combined(with: .opacity))
-                } else {
-                    footer
-                }
-            }
-        }
+        .overlay(alignment: .top) { topOverlay }
+        .overlay(alignment: .bottom) { bottomOverlay }
         .onGeometryChange(for: Bool.self) { geometry in
             geometry.size.width < 390
         } action: { compactToolbar = $0 }
@@ -171,16 +135,34 @@ struct ReaderScreen: View {
         .alert("Couldn’t save your reaction", isPresented: $reactionSaveFailed) {
             Button("OK", role: .cancel) {}
         }
-        .onChange(of: colorScheme) { model.setSystemDark($0 == .dark) }
-        .onAppear { isVisible = true }
+        .alert("Download voice model (\(VoiceReadPrototype.modelDownloadSizeMB)MB) to use voice read?",
+               isPresented: $showingVoiceDownload) {
+            Button("Download") { startVoiceRead() }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("Voice read failed", isPresented: voiceFailureBinding) {
+            Button("OK", role: .cancel) { voice.clearFailure() }
+        } message: {
+            Text(voice.failureMessage ?? "")
+        }
+        .onChange(of: colorScheme) { _, newValue in model.setSystemDark(newValue == .dark) }
+        .onChange(of: voice.position) { _, _ in followVoiceRead() }
+        .onAppear {
+            isVisible = true
+            followVoiceRead()
+        }
         .onDisappear {
             isVisible = false
             endReadingSession()
         }
-        .onChange(of: scenePhase) { phase in
-            if phase != .active { endReadingSession() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active {
+                endReadingSession()
+            } else {
+                followVoiceRead()
+            }
         }
-        .onChange(of: isReading) { reading in
+        .onChange(of: isReading) { _, reading in
             model.tracksReadingProgress = reading
             if reading {
                 readingSince = Date()
@@ -196,6 +178,56 @@ struct ReaderScreen: View {
                 saveReadingTime(continues: true)
             }
         }
+    }
+
+    private var topOverlay: some View {
+        VStack(spacing: 0) {
+            if model.chromeVisible {
+                Text(model.book.title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity)
+                    .background(.bar, ignoresSafeAreaEdges: .top)
+                    .environment(\.colorScheme, palette.isDark ? .dark : .light)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("reader-title")
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+            if model.search.selected != nil && sheet == nil {
+                searchChip
+                    .padding(.top, model.chromeVisible ? 8 : 4)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+    }
+
+    private var bottomOverlay: some View {
+        VStack(spacing: 8) {
+            if showingReactionConfirmation, sheet == nil {
+                Label("Reaction saved", systemImage: "checkmark")
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .environment(\.colorScheme, palette.isDark ? .dark : .light)
+                    .allowsHitTesting(false)
+            }
+            if model.chromeVisible, case .ready = model.state {
+                bottomBar.transition(.move(edge: .bottom).combined(with: .opacity))
+            } else {
+                footer
+            }
+        }
+    }
+
+    private var voiceFailureBinding: Binding<Bool> {
+        Binding(
+            get: { voice.failureMessage != nil && voice.bookID == model.book.id },
+            set: { if !$0 { voice.clearFailure() } }
+        )
     }
 
     private func saveReadingTime(continues: Bool) {
@@ -347,6 +379,7 @@ struct ReaderScreen: View {
             .accessibilityLabel("Position in book")
             .accessibilityIdentifier("position-slider")
             HStack {
+                voiceReadButton
                 readerClock
                 Text(model.chapterTitle ?? "").lineLimit(1)
                 Spacer(minLength: 8)
@@ -365,6 +398,95 @@ struct ReaderScreen: View {
         .padding(.bottom, 6)
         .background(.bar, ignoresSafeAreaEdges: .bottom)
         .environment(\.colorScheme, palette.isDark ? .dark : .light)
+    }
+
+    // MARK: Voice read (prototype)
+
+    /// Kokoro language for this book, or nil when the book's language is
+    /// unsupported (no voice read). Unknown language is allowed as English.
+    private var voiceLanguage: String? {
+        let supported: Set<String> = ["en", "es", "fr", "hi", "it", "ja", "pt", "zh", "ko"]
+        guard let tag = model.book.languages.first else { return "en" }
+        let code = tag.lowercased().split(separator: "-").first.map(String.init) ?? tag.lowercased()
+        return supported.contains(code) ? code : nil
+    }
+
+    @ViewBuilder
+    private var voiceReadButton: some View {
+        if model.book.format == .epub, voiceLanguage != nil {
+            let isThisBook = voice.bookID == model.book.id
+            Button {
+                if isThisBook, voice.state == .playing || voice.state == .paused {
+                    voice.togglePlayPause()
+                } else if voice.isModelDownloaded {
+                    startVoiceRead()
+                } else {
+                    showingVoiceDownload = true
+                }
+            } label: {
+                if isThisBook, voice.state == .downloading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .frame(width: 28, height: 28)
+                } else {
+                    Image(systemName: isThisBook && voice.state == .playing ? "pause.fill" : "play.fill")
+                        .font(.system(size: 14))
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(model.locator == nil || model.publication == nil
+                      || (isThisBook && voice.state == .downloading))
+            .accessibilityLabel(isThisBook && voice.state == .playing ? "Pause voice read" : "Start voice read")
+            .accessibilityIdentifier("voice-read-button")
+        }
+    }
+
+    private func startVoiceRead() {
+        guard let publication = model.publication, let locator = model.locator,
+              let language = voiceLanguage else { return }
+        let book = model.book
+        let chapterTitle = model.chapterTitle
+        Task {
+            await voice.start(
+                bookID: book.id,
+                bookTitle: book.title,
+                chapterTitle: chapterTitle,
+                language: language,
+                publication: publication,
+                href: locator.href,
+                progression: locator.locations.progression ?? 0
+            )
+        }
+    }
+
+    /// Turns pages to follow voice read: on every chunk publish, on
+    /// reappearing, and on returning to foreground. The controller keeps
+    /// publishing while backgrounded, so the reader lands where the voice
+    /// is. No navigation while a sheet is open, scrubbing, or editing.
+    private func followVoiceRead() {
+        guard isVisible, scenePhase == .active, sheet == nil, scrubbing == nil,
+              model.editing == nil, voice.bookID == model.book.id,
+              voice.state == .playing || voice.state == .paused,
+              let position = voice.position
+        else { return }
+        if let current = model.locator,
+           current.href.string == position.href,
+           let progression = current.locations.progression,
+           abs(progression - position.progression) < 0.01 {
+            return
+        }
+        let json: [String: Any] = [
+            "href": position.href,
+            "type": position.mediaType,
+            "locations": ["progression": position.progression],
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: json),
+              let string = String(data: data, encoding: .utf8),
+              let target = try? Locator(jsonString: string)
+        else { return }
+        Task { _ = await model.go(to: target) }
     }
 
     /// Jumps once the slider settles. Not every way of moving a slider ends with

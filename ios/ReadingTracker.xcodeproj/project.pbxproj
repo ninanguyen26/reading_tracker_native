@@ -36,6 +36,8 @@
 		33D73BACFF71F44B84D8E8AF /* Book.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57E1F79A97D27D4447D2633D /* Book.swift */; };
 		362C7A311E0363359F051B62 /* YearlyReadingHeatMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8397EEC1B8E63F1517A7FC6A /* YearlyReadingHeatMap.swift */; };
 		3905EC8979A9CF1DD357F68D /* ReactionPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 608E929410FB1CDF3C0380E9 /* ReactionPicker.swift */; };
+		DB928D9C78B74F9E8F145F5F /* VoiceReadPrototype.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE2AE93BBA67468A9DAEE00D /* VoiceReadPrototype.swift */; };
+		5DFFC99A08084C8CBC672AE9 /* FluidAudio in Frameworks */ = {isa = PBXBuildFile; productRef = BE0539D7F03044118BA31413 /* FluidAudio */; };
 		3DB19DA3E73C16BD55F03487 /* HighlightUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6BBC66870CACFEC55B01ED1 /* HighlightUITests.swift */; };
 		4B620881EED7165C68C506B7 /* BookDetailsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FF2E3868CED4DFFD0FBB97D /* BookDetailsScreen.swift */; };
 		4BA4DC09A6B9F40D37FB3542 /* embedded-pages.epub in Resources */ = {isa = PBXBuildFile; fileRef = 87BA2A18002FBA50C1092CB3 /* embedded-pages.epub */; };
@@ -181,6 +183,7 @@
 		57E1F79A97D27D4447D2633D /* Book.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Book.swift; sourceTree = "<group>"; };
 		5A8E3541120C6EBC8D17DEE0 /* BookPageCountTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookPageCountTests.swift; sourceTree = "<group>"; };
 		608E929410FB1CDF3C0380E9 /* ReactionPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReactionPicker.swift; sourceTree = "<group>"; };
+		FE2AE93BBA67468A9DAEE00D /* VoiceReadPrototype.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceReadPrototype.swift; sourceTree = "<group>"; };
 		61F5DB0EE19977F35F36D56D /* ReaderSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderSettingsSheet.swift; sourceTree = "<group>"; };
 		63C0D5879E2D17585696C5BA /* SearchSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchSheet.swift; sourceTree = "<group>"; };
 		642A2B8DAC3D3E23FE97EBA7 /* HighlightSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HighlightSheet.swift; sourceTree = "<group>"; };
@@ -266,6 +269,7 @@
 				DCA66C92E132F144522B09E7 /* ReadiumStreamer in Frameworks */,
 				5765DB8C1A3FAB9B9E0C0B21 /* ReadiumNavigator in Frameworks */,
 				88BFF39AFD82DE6B17AD9345 /* GRDB in Frameworks */,
+				5DFFC99A08084C8CBC672AE9 /* FluidAudio in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -454,6 +458,7 @@
 				57D11396EA48A889334C15C9 /* ReaderScreen.swift */,
 				61F5DB0EE19977F35F36D56D /* ReaderSettingsSheet.swift */,
 				63C0D5879E2D17585696C5BA /* SearchSheet.swift */,
+				FE2AE93BBA67468A9DAEE00D /* VoiceReadPrototype.swift */,
 			);
 			path = Reader;
 			sourceTree = "<group>";
@@ -517,6 +522,7 @@
 				C5C3CA502E6428B98412333D /* ReadiumStreamer */,
 				DF1FA3E0A4BFD969A5778CB4 /* ReadiumNavigator */,
 				CCC47ACD567D5C94E3F7B744 /* GRDB */,
+				BE0539D7F03044118BA31413 /* FluidAudio */,
 			);
 			productName = ReadingTracker;
 			productReference = 0661052966DC3E51386A9F70 /* ReadingTracker.app */;
@@ -597,6 +603,7 @@
 			packageReferences = (
 				0E3EC99B38C68FFD10878C92 /* XCRemoteSwiftPackageReference "GRDB.swift" */,
 				E5C8E3D5E72EB41A2DE2E9B6 /* XCRemoteSwiftPackageReference "swift-toolkit" */,
+				7EBE5E7623624F13A75DC28E /* XCRemoteSwiftPackageReference "FluidAudio" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 680B66570A6B96C0FF1F77B5 /* Products */;
@@ -694,6 +701,7 @@
 				0F4113F4F241F8086C91F514 /* BookStorage.swift in Sources */,
 				7B8DAF3E2B3F872BAECFF8C4 /* Bookmark.swift in Sources */,
 				CF27BC7AC13122FD79BB3863 /* EPUBReadingTime.swift in Sources */,
+				DB928D9C78B74F9E8F145F5F /* VoiceReadPrototype.swift in Sources */,
 				C8048120E77490564DD4AAE2 /* FinishedGenresChart.swift in Sources */,
 				F9AE9FDDB3B98E627F94B890 /* GoogleBooks.swift in Sources */,
 				59A16A2D5002DF5A54C7C8EB /* Hardcover.swift in Sources */,
@@ -788,7 +796,7 @@
 				DEVELOPMENT_TEAM = 9965C7BUB7;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ReadingTrackerWidget/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -812,7 +820,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ReadingTrackerWidget/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -881,7 +889,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -998,7 +1006,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1132,6 +1140,14 @@
 				version = 3.11.0;
 			};
 		};
+		7EBE5E7623624F13A75DC28E /* XCRemoteSwiftPackageReference "FluidAudio" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/FluidInference/FluidAudio.git";
+			requirement = {
+				kind = exactVersion;
+				version = 0.18.8;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -1154,6 +1170,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = E5C8E3D5E72EB41A2DE2E9B6 /* XCRemoteSwiftPackageReference "swift-toolkit" */;
 			productName = ReadiumNavigator;
+		};
+		BE0539D7F03044118BA31413 /* FluidAudio */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7EBE5E7623624F13A75DC28E /* XCRemoteSwiftPackageReference "FluidAudio" */;
+			productName = FluidAudio;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
