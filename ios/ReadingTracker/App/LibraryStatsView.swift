@@ -478,32 +478,42 @@ private struct ReadingTotalsCards: View {
                     pagesCard()
                     card("Avg Rating", value: averageRatingLabel)
                 }
-                timeCards()
-                card("Avg Time to Finish", value: medianDurationLabel)
+                readingListeningCards()
+                grid(2) {
+                    totalTimeCard()
+                    card("Avg Time to Finish", value: medianDurationLabel)
+                }
             case .tbr:
                 grid(3) {
                     card(interval == nil ? "TBR Books" : "Books Added", value: eventBooks.count.formatted())
                     card("Total Pages", value: totalPageCountLabel)
                     card("Avg. Length", value: averagePageCountLabel, accessibilityTitle: "Average book length")
                 }
-                timeCards()
             case .reading:
                 grid(2) {
                     card("Reading Books", value: eventBooks.count.formatted())
                     card("Pages Read", value: pageCountLabel, accessibilityTitle: "Estimated pages read")
                 }
-                timeCards()
+                readingListeningCards(includeTotalTime: true)
             case .dnf:
                 grid(3) {
                     card("DNF Books", value: eventBooks.count.formatted())
                     pagesCard()
                     card("Avg Rating", value: averageRatingLabel)
                 }
-                timeCards()
-                card("Avg Time Before DNF", value: medianDurationLabel)
+                readingListeningCards()
+                grid(2) {
+                    totalTimeCard()
+                    card("Avg Time Before DNF", value: medianDurationLabel)
+                }
             }
         }
         .task(id: "\(scope.id)-\(interval?.start.timeIntervalSince1970 ?? -1)") {
+            // TBR books haven't been read yet; no time cards, no totals query.
+            guard scope != .tbr else {
+                totals = nil
+                return
+            }
             do {
                 for try await totals in database.observeReadingTotals(in: interval, status: scope.status) {
                     self.totals = totals
@@ -520,13 +530,21 @@ private struct ReadingTotalsCards: View {
         }
     }
 
-    /// Reading and Listening side by side, Total Time full-width below.
-    /// Always shown in every scope, including zero Listening.
-    @ViewBuilder private func timeCards() -> some View {
-        grid(2) {
+    /// Reading and Listening side by side, shown in every scope except TBR
+    /// (not read yet), including zero Listening. Reading scope puts Total
+    /// Time on the same row; other scopes pair Total Time with another card
+    /// in their layout above.
+    @ViewBuilder private func readingListeningCards(includeTotalTime: Bool = false) -> some View {
+        grid(includeTotalTime ? 3 : 2) {
             card("Reading", value: totals.map { readingDurationLabel($0.readingSeconds) })
             card("Listening", value: totals.map { readingDurationLabel($0.listeningSeconds) })
+            if includeTotalTime {
+                totalTimeCard()
+            }
         }
+    }
+
+    @ViewBuilder private func totalTimeCard() -> some View {
         card("Total Time", value: totals.map { readingDurationLabel($0.readingSeconds + $0.listeningSeconds) })
     }
 
@@ -631,7 +649,7 @@ private struct ReadingTotalsCards: View {
             Text(value ?? "—")
                 .font(.callout.monospacedDigit().weight(.semibold))
                 .lineLimit(1)
-                .minimumScaleFactor(0.6)
+                .minimumScaleFactor(0.7)
             Text(title)
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(AppPalette.secondaryText)

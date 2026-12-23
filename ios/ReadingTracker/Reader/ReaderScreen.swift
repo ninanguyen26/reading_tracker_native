@@ -436,8 +436,16 @@ struct ReaderScreen: View {
             .accessibilityLabel("Position in book")
             .accessibilityIdentifier("position-slider")
             HStack {
+                if voiceSupported {
+                    voiceSkipButton(seconds: -30, systemImage: "gobackward.30",
+                                    label: "Rewind 30 seconds",
+                                    identifier: "voice-read-rewind")
+                }
                 voiceReadButton
                 if voiceSupported {
+                    voiceSkipButton(seconds: 30, systemImage: "goforward.30",
+                                    label: "Forward 30 seconds",
+                                    identifier: "voice-read-forward")
                     voiceSpeedMenu
                     voicePickerButton
                 }
@@ -480,9 +488,15 @@ struct ReaderScreen: View {
         if voiceSupported {
             let isThisBook = voice.bookID == model.book.id
             Button {
-                if isThisBook, voice.state == .playing || voice.state == .paused {
+                if isThisBook, voice.state == .playing {
+                    voice.togglePlayPause()
+                } else if isThisBook, voice.state == .paused,
+                          !pausedVoiceDivergedFromCurrentPage {
+                    // Still on the paused page: resume mid-chunk.
                     voice.togglePlayPause()
                 } else if voice.isModelDownloaded {
+                    // Idle, another book, or paused but the reader has
+                    // moved elsewhere: start from the current page.
                     startVoiceRead()
                 } else {
                     showingVoiceDownload = true
@@ -505,6 +519,55 @@ struct ReaderScreen: View {
             .accessibilityLabel(isThisBook && voice.state == .playing ? "Pause voice read" : "Start voice read")
             .accessibilityIdentifier("voice-read-button")
         }
+    }
+
+    /// ±30s skip, same mechanism as the lock-screen controls. Only
+    /// meaningful while this book is playing/paused; disabled otherwise
+    /// (idle, another book, or downloading).
+    private func voiceSkipButton(seconds: Double, systemImage: String,
+                                 label: String, identifier: String) -> some View {
+        let isThisBookActive = voice.bookID == model.book.id
+            && (voice.state == .playing || voice.state == .paused)
+        return Button {
+            voice.skip(seconds: seconds)
+        } label: {
+            Image(systemName: systemImage)
+                .font(.system(size: 14))
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .disabled(!isThisBookActive)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(identifier)
+    }
+
+    /// True when the reader has moved away from the paused voice spot,
+    /// so pressing play should start from the current page instead of
+    /// resuming the paused chunk. Asymmetric because the locator is
+    /// the page start (scroll: viewport top) while the voice position
+    /// is the audible spot inside that page: on the paused page the
+    /// locator sits at or before the audible spot, up to one page
+    /// span behind it. Moving forward puts the locator past the
+    /// audible spot; moving back puts it more than a page span
+    /// behind. Page span uses the same ~1400-char estimate as scroll
+    /// follow; the forward tolerance is half a chunk (~100 chars)
+    /// to absorb locator-vs-extracted-text progression mismatch.
+    private var pausedVoiceDivergedFromCurrentPage: Bool {
+        guard let position = voice.position, let locator = model.locator
+        else { return false }
+        if locator.href.removingFragment().string != position.href {
+            return true
+        }
+        guard let current = locator.locations.progression else { return false }
+        let charCount = Double(max(position.resourceCharCount, 1))
+        let pageSpan = min(0.5, max(0.002,
+            (1400 / max(model.settings.fontSize, 0.1)) / charCount))
+        let forwardTolerance = max(0.0005, 100 / charCount)
+        let audible = position.audibleProgression
+        return current > audible + forwardTolerance
+            || current < audible - pageSpan
     }
 
     private func startVoiceRead(from override: Locator? = nil) {
@@ -652,8 +715,11 @@ struct ReaderScreen: View {
 
     /// Follows voice read on every position publish (~3x/sec while
     /// playing, interpolated inside the chunk), on reappearing, and on
-    /// returning to foreground. No navigation while a sheet is open,
-    /// scrubbing, or editing. Non-animated so the highlight decoration
+    /// returning to foreground. Playing only: while paused, manual
+    /// navigation is never fought or snapped back (the highlight
+    /// stays on the paused chunk via updateVoiceHighlight). No
+    /// navigation while a sheet is open, scrubbing, or editing.
+    /// Non-animated so the highlight decoration
     /// can't interrupt the turn; highlight applied after navigation,
     /// so callers don't pair this with updateVoiceHighlight().
     ///
@@ -670,7 +736,7 @@ struct ReaderScreen: View {
         if force { lastVoiceFollowTarget = nil }
         guard isVisible, scenePhase == .active, sheet == nil, scrubbing == nil,
               model.editing == nil, voice.bookID == model.book.id,
-              voice.state == .playing || voice.state == .paused,
+              voice.state == .playing,
               let position = voice.position
         else {
             lastVoiceFollowTarget = nil
