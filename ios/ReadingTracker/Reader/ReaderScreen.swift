@@ -101,6 +101,7 @@ struct ReaderScreen: View {
             }
         }
         .overlay(alignment: .top) { topOverlay }
+        .overlay(alignment: .topTrailing) { readingClock }
         .overlay(alignment: .bottom) { bottomOverlay }
         .onGeometryChange(for: Bool.self) { geometry in
             geometry.size.width < 390
@@ -258,6 +259,27 @@ struct ReaderScreen: View {
                     .padding(.top, model.chromeVisible ? 8 : 4)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
+        }
+    }
+
+    /// Clock only while reading (chrome hidden): top-right, up in
+    /// the status-bar region out of the safe area so it never sits
+    /// over page text. With chrome shown the system clock top-left
+    /// suffices, so no app clock then. The status bar itself is
+    /// hidden while reading, so this row is empty space. Top
+    /// padding 20 puts the caption roughly on the system clock's
+    /// row (Dynamic Island center) without clipping at the edge.
+    @ViewBuilder
+    private var readingClock: some View {
+        if !model.chromeVisible {
+            readerClock
+                .font(.caption2)
+                .foregroundStyle(palette.secondaryText)
+                .padding(.horizontal, 32)
+                .padding(.top, 20)
+                .ignoresSafeArea(.container, edges: .top)
+                .allowsHitTesting(false)
+                .transition(.opacity)
         }
     }
 
@@ -424,9 +446,12 @@ struct ReaderScreen: View {
         .environment(\.colorScheme, palette.isDark ? .dark : .light)
     }
 
-    /// Shown with the toolbar: a slider to move through the book.
+    /// Shown with the toolbar: full-width position slider, voice
+    /// controls on their own row (speed/voice left, transport
+    /// right), chapter/progress line below. Unsupported books
+    /// get the slider and chapter line only.
     private var bottomBar: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 2) {
             Slider(
                 value: Binding(get: { scrubbing ?? model.progression }, set: { scrub(to: $0) }),
                 in: 0...1
@@ -435,21 +460,25 @@ struct ReaderScreen: View {
             }
             .accessibilityLabel("Position in book")
             .accessibilityIdentifier("position-slider")
+            if voiceSupported {
+                HStack(spacing: 0) {
+                    HStack(spacing: 4) {
+                        voiceSpeedMenu
+                        voicePickerButton
+                    }
+                    Spacer()
+                    HStack(spacing: 8) {
+                        voiceSkipButton(seconds: -30, systemImage: "gobackward.30",
+                                        label: "Rewind 30 seconds",
+                                        identifier: "voice-read-rewind")
+                        voiceReadButton
+                        voiceSkipButton(seconds: 30, systemImage: "goforward.30",
+                                        label: "Forward 30 seconds",
+                                        identifier: "voice-read-forward")
+                    }
+                }
+            }
             HStack {
-                if voiceSupported {
-                    voiceSkipButton(seconds: -30, systemImage: "gobackward.30",
-                                    label: "Rewind 30 seconds",
-                                    identifier: "voice-read-rewind")
-                }
-                voiceReadButton
-                if voiceSupported {
-                    voiceSkipButton(seconds: 30, systemImage: "goforward.30",
-                                    label: "Forward 30 seconds",
-                                    identifier: "voice-read-forward")
-                    voiceSpeedMenu
-                    voicePickerButton
-                }
-                readerClock
                 Text(model.chapterTitle ?? "")
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -504,12 +533,12 @@ struct ReaderScreen: View {
             } label: {
                 if isThisBook, voice.state == .downloading {
                     ProgressView()
-                        .controlSize(.small)
-                        .frame(width: 28, height: 28)
+                        .controlSize(.regular)
+                        .frame(width: 52, height: 44)
                 } else {
                     Image(systemName: isThisBook && voice.state == .playing ? "pause.fill" : "play.fill")
-                        .font(.system(size: 14))
-                        .frame(width: 28, height: 28)
+                        .font(.system(size: 28))
+                        .frame(width: 52, height: 44)
                         .contentShape(Rectangle())
                 }
             }
@@ -532,8 +561,8 @@ struct ReaderScreen: View {
             voice.skip(seconds: seconds)
         } label: {
             Image(systemName: systemImage)
-                .font(.system(size: 14))
-                .frame(width: 28, height: 28)
+                .font(.system(size: 22))
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -627,7 +656,7 @@ struct ReaderScreen: View {
             Text(speedLabel(voice.speed))
                 .monospacedDigit()
                 .lineLimit(1)
-                .frame(minWidth: 36, minHeight: 28)
+                .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -640,8 +669,8 @@ struct ReaderScreen: View {
     private var voicePickerButton: some View {
         Button { sheet = .voiceRead } label: {
             Image(systemName: "person.wave.2")
-                .font(.system(size: 14))
-                .frame(width: 28, height: 28)
+                .font(.system(size: 18))
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -819,7 +848,6 @@ struct ReaderScreen: View {
     /// Always-visible position line, like a Kindle's footer.
     private var footer: some View {
         HStack(alignment: .bottom, spacing: 12) {
-            readerClock
             Text(model.chapterTitle ?? "")
                 .lineLimit(1)
                 .allowsHitTesting(false)
