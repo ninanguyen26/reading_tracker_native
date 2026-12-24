@@ -10,6 +10,7 @@ private enum LibraryLayout: String, CaseIterable {
 
 struct LibraryView: View {
     @ObservedObject var model: LibraryModel
+    @ObservedObject private var voice = VoiceReadController.shared
     @AppStorage("library-layout") private var layout: LibraryLayout = .grid
     @State private var showingImporter = false
     @State private var showingAdvancedFilter = false
@@ -63,6 +64,18 @@ struct LibraryView: View {
         layout == .card ? [GridItem(.flexible())] : columns
     }
 
+    /// Book with an active voice session (playing, paused, or starting),
+    /// for the session card above the tab bar. Nil hides the card.
+    private var voiceSessionBook: Book? {
+        switch voice.state {
+        case .playing, .paused, .downloading:
+            guard let bookID = voice.bookID else { return nil }
+            return model.books.first { $0.id == bookID }
+        case .idle, .failed:
+            return nil
+        }
+    }
+
     private var canReviewWishlistMatches: Bool {
         !model.wishlistSuggestions.isEmpty && path.isEmpty && !showingImporter &&
             finishedBook == nil && bookToReview == nil && model.errorMessage == nil
@@ -88,6 +101,19 @@ struct LibraryView: View {
                                 }
                         }
                     }
+                if let sessionBook = voiceSessionBook {
+                    VoiceSessionCard(
+                        book: sessionBook,
+                        coverURL: model.coverURL(for: sessionBook),
+                        chapterTitle: voice.chapterTitle,
+                        state: voice.state,
+                        onOpen: { path = [.reader(sessionBook.id)] },
+                        onTogglePlayPause: { voice.togglePlayPause() },
+                        onSkip: { seconds in voice.skip(seconds: seconds) },
+                        onStop: { voice.stop() }
+                    )
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
                 if selecting {
                     selectionBar
                 } else {
@@ -99,6 +125,7 @@ struct LibraryView: View {
                     }
                 }
             }
+            .animation(.spring(response: 0.35, dampingFraction: 0.85), value: voiceSessionBook?.id)
             .background(AppPalette.background)
             .foregroundStyle(AppPalette.text)
             .toolbarBackground(AppPalette.background, for: .navigationBar)
@@ -232,7 +259,7 @@ struct LibraryView: View {
                             showingImporter = true
                         }
                     }
-                    .padding(.bottom, 86)
+                    .padding(.bottom, voiceSessionBook == nil ? 86 : 158)
                     .transition(.scale(scale: 0.6, anchor: .bottom).combined(with: .opacity))
                 }
             }

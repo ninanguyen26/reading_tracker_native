@@ -73,6 +73,9 @@ final class VoiceReadController: ObservableObject {
 
     @Published private(set) var state: State = .idle
     @Published private(set) var bookID: String?
+    /// Chapter the voice is currently in, for the in-app session card
+    /// and Now Playing. Empty when unknown or idle.
+    @Published private(set) var chapterTitle = ""
     /// Where the voice currently is, for page flipping. Published as each
     /// chunk starts playing (and kept current while backgrounded, so the
     /// reader can jump here when it reappears).
@@ -185,7 +188,6 @@ final class VoiceReadController: ObservableObject {
 
     private var publication: Publication?
     private var bookTitle = ""
-    private var chapterTitle = ""
     /// Lock-screen cover artwork, built once at start from the book's
     /// cover file (nil when the book has none). Included in every
     /// Now Playing rebuild; cleared on stop/book switch.
@@ -411,6 +413,9 @@ final class VoiceReadController: ObservableObject {
                coverURL: URL?) async {
         endListeningSession()
         stopPlayback(clearNowPlaying: false)
+        // A stop (e.g. session-card X) during the awaits below bumps
+        // the generation; bail out instead of starting anyway.
+        let startGeneration = generation
         self.bookID = bookID
         self.bookTitle = bookTitle
         self.chapterTitle = chapterTitle ?? ""
@@ -430,24 +435,34 @@ final class VoiceReadController: ObservableObject {
         try? await database.markReadingIfTBR(id: bookID)
         let order = publication.readingOrder
         resourceIndex = order.firstIndex { $0.url().removingFragment() == href.removingFragment() } ?? 0
+        guard generation == startGeneration else { return }
 
         state = .downloading
         do {
             try await loadModel(variant: variant, voice: activeVoiceID)
         } catch {
-            state = .failed("Voice model failed to load: \(error.localizedDescription)")
+            if generation == startGeneration {
+                state = .failed("Voice model failed to load: \(error.localizedDescription)")
+            }
             return
         }
+        guard generation == startGeneration else { return }
         guard await loadChapter(at: resourceIndex, progression: progression) else {
-            state = .failed("No readable text found in this chapter.")
+            if generation == startGeneration {
+                state = .failed("No readable text found in this chapter.")
+            }
             return
         }
+        guard generation == startGeneration else { return }
         do {
             try await configureAudioSession()
         } catch {
-            state = .failed("Audio session failed: \(error.localizedDescription)")
+            if generation == startGeneration {
+                state = .failed("Audio session failed: \(error.localizedDescription)")
+            }
             return
         }
+        guard generation == startGeneration else { return }
         state = .playing
         beginListeningSegment()
         startCheckpointLoop()
@@ -551,6 +566,7 @@ final class VoiceReadController: ObservableObject {
         chapterElapsed = 0
         playbackStarted = false
         position = nil
+        chapterTitle = ""
         nowPlayingArtwork = nil
         if clearNowPlaying {
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil

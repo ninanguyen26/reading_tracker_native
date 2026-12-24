@@ -99,6 +99,95 @@ private struct CenterNotch: Shape {
     }
 }
 
+/// Slim control bar for an active voice-read session, shown above the
+/// tab bar only while a session is playing, paused, or starting.
+/// Transport only — speed/voice stay in the reader. Tapping the bar
+/// (outside the buttons) opens the book; X stops the session.
+struct VoiceSessionCard: View {
+    let book: Book
+    let coverURL: URL?
+    let chapterTitle: String
+    let state: VoiceReadController.State
+    let onOpen: () -> Void
+    let onTogglePlayPause: () -> Void
+    let onSkip: (Double) -> Void
+    let onStop: () -> Void
+
+    private var isDownloading: Bool { state == .downloading }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            BookCoverView(book: book, coverURL: coverURL, showsPlaceholderTitle: false)
+                .frame(width: 34, height: 51)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(book.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppPalette.text)
+                    .lineLimit(1)
+                Text(isDownloading ? "Preparing voice…" : chapterTitle)
+                    .font(.caption)
+                    .foregroundStyle(AppPalette.secondaryText)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            transportButton("gobackward.30", label: "Rewind 30 seconds", size: 18) {
+                onSkip(-30)
+            }
+            if isDownloading {
+                ProgressView()
+                    .frame(width: 44, height: 44)
+            } else {
+                transportButton(state == .playing ? "pause.fill" : "play.fill",
+                                label: state == .playing ? "Pause" : "Play", size: 22) {
+                    onTogglePlayPause()
+                }
+            }
+            transportButton("goforward.30", label: "Forward 30 seconds", size: 18) {
+                onSkip(30)
+            }
+            Button(action: onStop) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(AppPalette.secondaryText)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Stop voice reading")
+            .accessibilityIdentifier("voice-session-stop")
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 4)
+        .padding(.vertical, 7)
+        .background(AppPalette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(AppPalette.border.opacity(0.7))
+        )
+        .shadow(color: .black.opacity(0.08), radius: 8, y: -2)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 6)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onOpen)
+        .accessibilityIdentifier("voice-session-card")
+    }
+
+    private func transportButton(_ symbol: String, label: String, size: CGFloat,
+                                 action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: size))
+                .foregroundStyle(AppPalette.accent)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isDownloading)
+        .opacity(isDownloading ? 0.35 : 1)
+        .accessibilityLabel(label)
+    }
+}
+
 struct AppSettingsView: View {
     @State private var settings = ReaderSettingsStore.load()
     @State private var showingPreferences = false
