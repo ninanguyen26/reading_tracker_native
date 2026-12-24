@@ -92,6 +92,20 @@ final class VoiceReadController: ObservableObject {
     @Published private(set) var isModelDownloaded: Bool
     /// Preview/download failure that must not clobber book state.
     @Published private(set) var previewFailure: String?
+    /// Sleep timer selection. Minutes count listening time only:
+    /// the countdown freezes while paused.
+    @Published private(set) var sleepTimer: SleepTimerOption = .off
+    /// Seconds left on a minutes sleep timer, for the reader
+    /// countdown. Nil for off / end-of-chapter.
+    @Published private(set) var sleepTimerRemaining: TimeInterval?
+
+    enum SleepTimerOption: Equatable {
+        case off
+        case minutes(Int)
+        case endOfChapter
+    }
+
+    nonisolated static let sleepTimerMinuteSteps = [5, 10, 15, 30, 45, 60]
 
     struct VoicePosition: Equatable {
         var href: String
@@ -228,6 +242,9 @@ final class VoiceReadController: ObservableObject {
     /// Total buffer duration finished in the current timeline.
     private var finishedDuration: Double = 0
     private var positionTask: Task<Void, Never>?
+    /// Last sleep-timer tick while playing; nil while paused so the
+    /// countdown measures listening time, not wall-clock time.
+    private var lastSleepTick: Date?
     private var chapterElapsed: Double = 0
     private var generation = 0
     private var producerTask: Task<Void, Never>?
@@ -398,6 +415,60 @@ final class VoiceReadController: ObservableObject {
         updateNowPlaying()
     }
 
+    /// Sets or cancels the sleep timer. Minutes count listening
+    /// time (frozen while paused); the last ~10 seconds fade the
+    /// volume out, then playback pauses with the session alive.
+    /// End-of-chapter pauses at the chapter seam instead of rolling
+    /// over. Setting a timer while idle arms it for the next start;
+    /// stop/finish clears it.
+    func setSleepTimer(_ option: SleepTimerOption) {
+        sleepTimer = option
+        lastSleepTick = nil
+        playerNode.volume = 1
+        switch option {
+        case .off, .endOfChapter:
+            sleepTimerRemaining = nil
+        case .minutes(let minutes):
+            sleepTimerRemaining = TimeInterval(minutes * 60)
+        }
+    }
+
+    private func clearSleepTimer() {
+        sleepTimer = .off
+        sleepTimerRemaining = nil
+        lastSleepTick = nil
+        playerNode.volume = 1
+    }
+
+    /// Driven by the 300ms position loop, which runs for the whole
+    /// session including backgrounded/locked (audio background
+    /// mode), so fade + pause fire with the phone locked.
+    private func sleepTimerTick() {
+        guard case .minutes = sleepTimer,
+              var remaining = sleepTimerRemaining
+        else { return }
+        guard state == .playing else {
+            lastSleepTick = nil
+            return
+        }
+        let now = Date()
+        defer { lastSleepTick = now }
+        guard let last = lastSleepTick else { return }
+        remaining -= now.timeIntervalSince(last)
+        if remaining <= 0 {
+            // Pause, don't stop: session and card stay alive for
+            // resume. Volume restored after pausing so resume is
+            // at full volume. Logging/progress use pause()'s
+            // normal checkpoint, untouched by the fade.
+            clearSleepTimer()
+            pause()
+            playerNode.volume = 1
+            return
+        }
+        sleepTimerRemaining = remaining
+        playerNode.volume = remaining < 10 ? Float(remaining / 10) : 1
+    }
+
     // MARK: Playback
 
     /// Starts reading the chapter at `href`, from roughly `progression`
@@ -508,6 +579,7 @@ final class VoiceReadController: ObservableObject {
     /// Ends playback entirely: logs the final listening interval,
     /// clears Now Playing and returns to idle.
     func stop() {
+        clearSleepTimer()
         endListeningSession()
         stopPlayback(clearNowPlaying: true)
         bookID = nil
@@ -575,6 +647,7 @@ final class VoiceReadController: ObservableObject {
     }
 
     private func finishBook() {
+        clearSleepTimer()
         endListeningSession()
         let finishedBookID = bookID
         let finishedDatabase = database
@@ -725,6 +798,19 @@ final class VoiceReadController: ObservableObject {
                     await waitForSlot(generation: gen)
                     continue
                 }
+                // Sleep timer end-of-chapter: pause at the seam
+                // instead of rolling over. Producer waits here;
+                // resume wakes it and rollover proceeds. Stop/
+                // restart bumps the generation and exits the wait.
+                if sleepTimer == .endOfChapter {
+                    clearSleepTimer()
+                    if state == .playing { pause() }
+                    while state == .paused, gen == generation,
+                          !Task.isCancelled {
+                        try? await Task.sleep(for: .milliseconds(500))
+                    }
+                    guard gen == generation, !Task.isCancelled else { return }
+                }
                 // Chapter done: roll into the next readable resource.
                 guard await loadChapter(at: resourceIndex + 1, progression: 0) else {
                     if gen == generation { finishBook() }
@@ -863,6 +949,7 @@ final class VoiceReadController: ObservableObject {
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
                 guard !Task.isCancelled, let self else { return }
+                sleepTimerTick()
                 if state == .playing { publishInterpolatedPosition() }
             }
         }

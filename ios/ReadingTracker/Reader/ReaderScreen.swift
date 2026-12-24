@@ -102,6 +102,7 @@ struct ReaderScreen: View {
         }
         .overlay(alignment: .top) { topOverlay }
         .overlay(alignment: .topTrailing) { readingClock }
+        .overlay(alignment: .topLeading) { sleepTimerCountdown }
         .overlay(alignment: .bottom) { bottomOverlay }
         .onGeometryChange(for: Bool.self) { geometry in
             geometry.size.width < 390
@@ -275,12 +276,47 @@ struct ReaderScreen: View {
             readerClock
                 .font(.caption2)
                 .foregroundStyle(palette.secondaryText)
-                .padding(.horizontal, 32)
+                .padding(.horizontal, 64)
                 .padding(.top, 20)
                 .ignoresSafeArea(.container, edges: .top)
                 .allowsHitTesting(false)
                 .transition(.opacity)
         }
+    }
+
+    /// Sleep-timer countdown opposite the clock: top-left, only
+    /// while reading (chrome hidden), same typography/padding.
+    /// Minutes timers only; end-of-chapter has no number to show.
+    @ViewBuilder
+    private var sleepTimerCountdown: some View {
+        if !model.chromeVisible, let remaining = voice.sleepTimerRemaining {
+            HStack(spacing: 4) {
+                Image(systemName: "moon.fill")
+                Text(sleepCountdownLabel(remaining))
+                    .monospacedDigit()
+            }
+                .font(.caption2)
+                .foregroundStyle(palette.secondaryText)
+                .padding(.horizontal, 64)
+                .padding(.top, 20)
+                .ignoresSafeArea(.container, edges: .top)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+                .accessibilityLabel("Sleep timer")
+                .accessibilityValue(sleepCountdownLabel(remaining))
+                .accessibilityIdentifier("voice-read-sleep-countdown")
+        }
+    }
+
+    private func sleepCountdownLabel(_ remaining: TimeInterval) -> String {
+        let total = max(0, Int(remaining.rounded()))
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let seconds = total % 60
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, seconds)
+        }
+        return String(format: "%d:%02d", minutes, seconds)
     }
 
     private var bottomOverlay: some View {
@@ -465,6 +501,7 @@ struct ReaderScreen: View {
                     HStack(spacing: 4) {
                         voiceSpeedMenu
                         voicePickerButton
+                        sleepTimerMenu
                     }
                     Spacer()
                     HStack(spacing: 8) {
@@ -680,6 +717,53 @@ struct ReaderScreen: View {
         .fixedSize()
         .accessibilityLabel("Voice read voice")
         .accessibilityIdentifier("voice-read-voice")
+    }
+
+    /// Sleep timer: moon fills and tints accent while a timer is
+    /// armed. Countdown itself lives top-left while reading.
+    private var sleepTimerMenu: some View {
+        Menu {
+            Button {
+                voice.setSleepTimer(.off)
+            } label: {
+                if voice.sleepTimer == .off {
+                    Label("Off", systemImage: "checkmark")
+                } else {
+                    Text("Off")
+                }
+            }
+            ForEach(VoiceReadController.sleepTimerMinuteSteps, id: \.self) { minutes in
+                Button {
+                    voice.setSleepTimer(.minutes(minutes))
+                } label: {
+                    if voice.sleepTimer == .minutes(minutes) {
+                        Label("\(minutes) min", systemImage: "checkmark")
+                    } else {
+                        Text("\(minutes) min")
+                    }
+                }
+            }
+            Button {
+                voice.setSleepTimer(.endOfChapter)
+            } label: {
+                if voice.sleepTimer == .endOfChapter {
+                    Label("End of chapter", systemImage: "checkmark")
+                } else {
+                    Text("End of chapter")
+                }
+            }
+        } label: {
+            Image(systemName: voice.sleepTimer == .off ? "moon" : "moon.fill")
+                .font(.system(size: 18))
+                .foregroundStyle(voice.sleepTimer == .off
+                    ? Color.primary : AppPalette.accent)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityLabel("Sleep timer")
+        .accessibilityIdentifier("voice-read-sleep-timer")
     }
 
     private var voiceReadSheet: some View {
