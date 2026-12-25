@@ -171,6 +171,7 @@ struct BookDetailsScreen: View {
         }
         .disabled(deletingBook)
         .sheet(isPresented: $showingLookup) { OpenLibraryLookupScreen(book: book, coverURL: coverURL) { book = $0 }.presentationDetents([.large]) }
+        .sheet(isPresented: $showingSources) { sourcesSheet.presentationDetents([.medium, .large]) }
         .sheet(isPresented: $showingGenres) { BookGenreEditor(book: book) { book = $0 } }
         .sheet(isPresented: $showingTags) { TagsEditor(book: book, libraryTags: allLibraryTags) { book = $0 }.presentationDetents([.medium, .large]) }
         .sheet(isPresented: $showingShelves) { ManageBookShelvesSheet(bookID: book.id) }
@@ -234,6 +235,22 @@ struct BookDetailsScreen: View {
 
     private var bookActions: some View {
         Menu {
+            if !book.missingLookupDetailLabels.isEmpty {
+                Button { showingLookup = true } label: {
+                    Label("Find Missing Details (\(book.missingLookupDetailLabels.count))",
+                          systemImage: "magnifyingglass")
+                }
+                .accessibilityIdentifier("find-missing-details")
+            }
+            if !metadataSources.isEmpty {
+                Button { showingSources = true } label: {
+                    Label("Metadata Sources", systemImage: "info.circle")
+                }
+                .accessibilityIdentifier("metadata-sources")
+            }
+            if !book.missingLookupDetailLabels.isEmpty || !metadataSources.isEmpty {
+                Divider()
+            }
             Button(role: .destructive) { confirmingDelete = true } label: {
                 Label("Delete Book", systemImage: "trash")
             }
@@ -322,30 +339,6 @@ struct BookDetailsScreen: View {
         }
         metadataCard
         BookDiscoverySection(book: book, coverURL: coverURL, libraryBooks: libraryBooks, onOpenBook: onOpenBook)
-        if let missingSubtitle = book.missingLookupDetailsSubtitle {
-            Button { showingLookup = true } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "magnifyingglass")
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Find Missing Details")
-                        Text(missingSubtitle)
-                            .font(.caption)
-                            .foregroundStyle(AppPalette.secondaryText)
-                            .multilineTextAlignment(.leading)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AppPalette.secondaryText)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 12)
-            }
-            .buttonStyle(DetailsActionStyle())
-            .accessibilityLabel("Find Missing Details, missing: \(missingSubtitle)")
-            .accessibilityIdentifier("find-missing-details")
-        }
-        if !metadataSources.isEmpty { sourcesCard }
     }
 
     private var readingActions: some View {
@@ -728,53 +721,50 @@ struct BookDetailsScreen: View {
         .detailsCard(padding: 0)
     }
 
+    private var sourcesSheet: some View {
+        NavigationStack {
+            ScrollView {
+                sourcesCard
+                    .padding(16)
+            }
+            .background(AppPalette.background)
+            .foregroundStyle(AppPalette.text)
+            .navigationTitle("Metadata Sources")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { showingSources = false }
+                }
+            }
+        }
+    }
+
     private var sourcesCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button {
-                withAnimation { showingSources.toggle() }
-            } label: {
-                HStack {
-                    heading("Metadata Sources")
-                    Spacer()
-                    Image(systemName: showingSources ? "chevron.down" : "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AppPalette.secondaryText)
-                        .accessibilityHidden(true)
-                }
-                .padding(.horizontal, 16)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(showingSources ? "Hide metadata sources" : "Show metadata sources")
-            .accessibilityIdentifier("metadata-sources-disclosure")
-
-            if showingSources {
-                ForEach(sourceGroups, id: \.name) { group in
-                    Divider().padding(.leading, 16)
-                    Link(destination: group.url) {
-                        HStack(spacing: 12) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(group.name)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(AppPalette.text)
-                                    .multilineTextAlignment(.leading)
-                                Text(group.fields)
+            ForEach(Array(sourceGroups.enumerated()), id: \.element.name) { index, group in
+                if index > 0 { Divider().padding(.leading, 16) }
+                Link(destination: group.url) {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(group.name)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(AppPalette.text)
+                                .multilineTextAlignment(.leading)
+                            Text(group.fields)
                                 .font(.caption)
                                 .foregroundStyle(AppPalette.secondaryText)
                                 .multilineTextAlignment(.leading)
-                            }
-                            Spacer(minLength: 0)
-                            Image(systemName: "arrow.up.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(AppPalette.secondaryText)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        .contentShape(Rectangle())
+                        Spacer(minLength: 0)
+                        Image(systemName: "arrow.up.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(AppPalette.secondaryText)
                     }
-                    .buttonStyle(.plain)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             }
         }
         .detailsCard(padding: 0)
@@ -1102,6 +1092,11 @@ private struct PersonalRatingEditor: View {
             .buttonStyle(.plain)
         }
         .frame(maxWidth: .infinity)
+        .sensoryFeedback(trigger: quarterStars) { old, new in
+            if new == 20, old < 20 { .success }
+            else if (old == 0) != (new == 0) { .impact(weight: .medium) }
+            else { .impact(weight: .light) }
+        }
     }
 
     private var moodPicker: some View {
@@ -1133,7 +1128,7 @@ private struct PersonalRatingEditor: View {
     private var ratingTrack: some View {
         GeometryReader { geometry in
             let width = geometry.size.width
-            PersonalRatingStars(quarterStars: quarterStars, starWidth: width / 5)
+            PersonalRatingStars(quarterStars: quarterStars, starWidth: width / 5, animated: true)
                 .font(.system(size: min(34, width / 6)))
                 .frame(width: width, height: geometry.size.height)
                 .contentShape(Rectangle())
@@ -1213,6 +1208,8 @@ private struct PersonalRatingEditor: View {
 struct PersonalRatingStars: View {
     let quarterStars: Int
     var starWidth: CGFloat? = nil
+    var animated = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: starWidth == nil ? 4 : 0) {
@@ -1220,6 +1217,8 @@ struct PersonalRatingStars: View {
                 let fill = CGFloat(min(4, max(0, quarterStars - star * 4))) / 4
                 Image(systemName: "star")
                     .foregroundStyle(Color.gray)
+                    .symbolEffect(.bounce, options: .speed(2),
+                                  value: animated && !reduceMotion ? fill : 0)
                     .overlay {
                         GeometryReader { geometry in
                             Image(systemName: "star.fill")
@@ -1233,6 +1232,8 @@ struct PersonalRatingStars: View {
                     .frame(width: starWidth)
             }
         }
+        .animation(animated && !reduceMotion ? .snappy(duration: 0.2) : nil,
+                   value: quarterStars)
     }
 }
 
