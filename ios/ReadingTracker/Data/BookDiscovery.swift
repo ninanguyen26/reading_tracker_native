@@ -406,8 +406,17 @@ enum BookDiscoveryClient {
         request.timeoutInterval = 90
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(body)
+        // Every catalog path (discovery, series, preview, mood-books,
+        // discover-picks, search, taste-profile) goes through here, so a
+        // connected user's token is attached in exactly one place.
+        request = try await HardcoverAccount.shared.authorize(request)
+        let usedUserToken = request.value(forHTTPHeaderField: "Authorization") != nil
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode
+        if status == 401, usedUserToken {
+            await HardcoverAccount.shared.handleUnauthorized()
+            throw HardcoverError.hardcoverAuth
+        }
         if status == 400, let legacyBody {
             return try await self.request(path, body: legacyBody, legacyBody: nil)
         }

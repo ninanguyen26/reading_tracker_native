@@ -29,14 +29,25 @@ export function createServer(catalog = new Catalog({token:process.env.HARDCOVER_
       let input;
       try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
       catch { throw new CatalogError(400,'invalid_json'); }
-      if (req.url === '/v1/discovery') return send(200,{discovery:await catalog.discovery(input)});
-      if (req.url === '/v1/series') return send(200,await catalog.seriesPage(input));
-      if (req.url === '/v1/preview') return send(200,{preview:await catalog.preview(input)});
-      if (req.url === '/v1/mood-books') return send(200,await catalog.moodBooks(input));
-      if (req.url === '/v1/discover-picks') return send(200,await catalog.discoverPicks(input));
-      if (req.url === '/v1/taste-profile') return send(200,await catalog.tasteProfile(input));
-      if (req.url === '/v1/search') return send(200,{results:await catalog.searchBooks(input)});
-      send(200,{metadata:await catalog.lookup(input)});
+      // A connected user sends their own Hardcover access token. It is used
+      // only for this request's Hardcover calls: never stored, never logged,
+      // and its results never enter the shared cache. No header means the
+      // shared server token, exactly as before.
+      let requestCatalog = catalog;
+      const authorization = req.headers.authorization;
+      if (authorization != null) {
+        const match = /^Bearer\s+(\S+)$/i.exec(authorization.trim());
+        if (!match || match[1].length > 4096) throw new CatalogError(401,'hardcover_auth');
+        requestCatalog = catalog.forUserToken(match[1]);
+      }
+      if (req.url === '/v1/discovery') return send(200,{discovery:await requestCatalog.discovery(input)});
+      if (req.url === '/v1/series') return send(200,await requestCatalog.seriesPage(input));
+      if (req.url === '/v1/preview') return send(200,{preview:await requestCatalog.preview(input)});
+      if (req.url === '/v1/mood-books') return send(200,await requestCatalog.moodBooks(input));
+      if (req.url === '/v1/discover-picks') return send(200,await requestCatalog.discoverPicks(input));
+      if (req.url === '/v1/taste-profile') return send(200,await requestCatalog.tasteProfile(input));
+      if (req.url === '/v1/search') return send(200,{results:await requestCatalog.searchBooks(input)});
+      send(200,{metadata:await requestCatalog.lookup(input)});
     } catch (error) {
       const known = error instanceof CatalogError;
       const status = known ? error.status : 503;

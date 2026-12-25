@@ -381,3 +381,71 @@ test('health does not call Hardcover; public HTTP lookup returns sanitized metad
     assert.equal(invalidSearch.status,400);  
   } finally {server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
+test('a connected user token is used for that request only and never enters the shared cache',async()=>{
+  const {catalog,requests}=setup(()=>result({books:[book]}));
+  const server=createServer(catalog);
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const url=`http://127.0.0.1:${server.address().port}/v1/metadata`;
+  const post=headers=>fetch(url,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(input)});
+  try {
+    const connected=await post({Authorization:'Bearer user-access-token'});
+    assert.equal(connected.status,200);
+    assert.equal((await connected.json()).metadata.bookID,42);
+    assert.equal(requests.length,1);
+    assert.equal(requests[0].init.headers.Authorization,'Bearer user-access-token');
+    // The user-token result was not cached for everyone: a disconnected
+    // request goes upstream again, under the shared server token.
+    const disconnected=await post({});
+    assert.equal(disconnected.status,200);await disconnected.json();
+    assert.equal(requests.length,2);
+    assert.equal(requests[1].init.headers.Authorization,'Bearer test-only-credential');
+    // Disconnected behavior is unchanged: the shared result is cached.
+    const cached=await post({});
+    assert.equal(cached.status,200);await cached.json();
+    assert.equal(requests.length,2);
+    // And a connected request is never served from that shared cache.
+    const connectedAgain=await post({Authorization:'Bearer user-access-token'});
+    assert.equal(connectedAgain.status,200);await connectedAgain.json();
+    assert.equal(requests.length,3);
+    assert.equal(requests[2].init.headers.Authorization,'Bearer user-access-token');
+  } finally {server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
+test('an invalid user token returns hardcover_auth without tripping the shared block',async()=>{
+  const {catalog,requests}=setup((body,attempt)=>{
+    return requests[attempt-1].init.headers.Authorization==='Bearer bad-user-token'
+      ? new Response(null,{status:401}) : result({books:[book]});
+  });
+  const server=createServer(catalog);
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const url=`http://127.0.0.1:${server.address().port}/v1/metadata`;
+  const post=headers=>fetch(url,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(input)});
+  try {
+    const rejected=await post({Authorization:'Bearer bad-user-token'});
+    assert.equal(rejected.status,401);
+    assert.deepEqual(await rejected.json(),{error:'hardcover_auth'});
+    assert.equal(catalog.blockedUntil,0);
+    const malformed=await post({Authorization:'Token abc'});
+    assert.equal(malformed.status,401);
+    assert.deepEqual(await malformed.json(),{error:'hardcover_auth'});
+    assert.equal(requests.length,1);
+    // The shared catalog still works immediately afterwards.
+    const disconnected=await post({});
+    assert.equal(disconnected.status,200);
+    assert.equal((await disconnected.json()).metadata.bookID,42);
+  } finally {server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
+test('a forbidden user token is hardcover_auth; shared budget and block do not apply to user tokens',async()=>{
+  const forbidden=setup(()=>new Response(null,{status:403}));
+  await assert.rejects(()=>forbidden.catalog.forUserToken('user-access-token').lookup(input),
+    e=>e.status===401&&e.code==='hardcover_auth');
+  await assert.rejects(()=>forbidden.catalog.lookup(input),
+    e=>e.status===503&&e.code==='catalog_query_forbidden');
+  const {catalog,requests}=setup(()=>result({books:[book]}),{dailyLimit:1});
+  await catalog.lookup(input);
+  await assert.rejects(()=>catalog.lookup({...input,title:'Other'}),e=>e.code==='catalog_daily_limit');
+  assert.equal((await catalog.forUserToken('user-access-token').lookup(input)).bookID,42);
+  catalog.blockedUntil=Date.now()+60000;
+  await assert.rejects(()=>catalog.lookup({...input,title:'Third'}),e=>e.code==='catalog_rate_limit');
+  assert.equal((await catalog.forUserToken('user-access-token').lookup(input)).bookID,42);
+  assert.equal(requests.at(-1).init.headers.Authorization,'Bearer user-access-token');
+});

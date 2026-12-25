@@ -189,6 +189,7 @@ struct VoiceSessionCard: View {
 }
 
 struct AppSettingsView: View {
+    @ObservedObject private var hardcover = HardcoverAccount.shared
     @State private var settings = ReaderSettingsStore.load()
     @State private var showingPreferences = false
     @State private var showingVoiceReading = false
@@ -201,16 +202,34 @@ struct AppSettingsView: View {
                 Button { showingPreferences = true } label: {
                     Label("Reading Preferences", systemImage: "textformat.size")
                 }
-            }
-            .listRowBackground(AppPalette.surface)
-            Section("Voice Reading") {
-                Button { showingVoiceReading = true } label: {
-                    Label("Voice Reading", systemImage: "speaker.wave.2")
+                Button {
+                    withAnimation { paletteExpanded.toggle() }
+                } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Highlight Colors")
+                            .foregroundStyle(AppPalette.text)
+                        HStack(spacing: 10) {
+                            HStack(spacing: 5) {
+                                ForEach([activePalette.colors.0, activePalette.colors.1, activePalette.colors.2,
+                                         activePalette.colors.3, activePalette.colors.4], id: \.self) { hex in
+                                    Circle()
+                                        .fill(Color(hex: hex))
+                                        .frame(width: 20, height: 20)
+                                }
+                            }
+                            Text(activePalette.name)
+                                .foregroundStyle(AppPalette.secondaryText)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(AppPalette.secondaryText)
+                                .rotationEffect(.degrees(paletteExpanded ? 90 : 0))
+                        }
+                    }
+                    .contentShape(Rectangle())
                 }
-            }
-            .listRowBackground(AppPalette.surface)
-            Section("Highlight Colors") {
-                DisclosureGroup(isExpanded: $paletteExpanded) {
+                .buttonStyle(.plain)
+                if paletteExpanded {
                     ForEach(HighlightPalette.all) { palette in
                         Button {
                             activePalette = palette
@@ -238,23 +257,72 @@ struct AppSettingsView: View {
                         }
                         .buttonStyle(.plain)
                     }
-                } label: {
-                    HStack(spacing: 10) {
-                        HStack(spacing: 5) {
-                            ForEach([activePalette.colors.0, activePalette.colors.1, activePalette.colors.2,
-                                     activePalette.colors.3, activePalette.colors.4], id: \.self) { hex in
-                                Circle()
-                                    .fill(Color(hex: hex))
-                                    .frame(width: 20, height: 20)
-                            }
-                        }
-                        Text(activePalette.name)
-                            .foregroundStyle(AppPalette.text)
-                    }
                 }
-                .tint(AppPalette.accent)
             }
             .listRowBackground(AppPalette.surface)
+            Section("Voice Reading") {
+                Button { showingVoiceReading = true } label: {
+                    Label("Voice Reading", systemImage: "speaker.wave.2")
+                }
+            }
+            .listRowBackground(AppPalette.surface)
+            Section("Hardcover") {
+                if hardcover.isConnected {
+                    HStack(spacing: 12) {
+                        AsyncImage(url: hardcover.avatarURL) { image in
+                            image.resizable().scaledToFill()
+                        } placeholder: {
+                            Image(systemName: "person.crop.circle.fill")
+                                .resizable()
+                                .foregroundStyle(AppPalette.secondaryText)
+                        }
+                        .frame(width: 30, height: 30)
+                        .clipShape(Circle())
+                        Text("Connected as")
+                        Spacer()
+                        Text(hardcover.username.map { "@\($0)" } ?? "Hardcover")
+                            .foregroundStyle(AppPalette.secondaryText)
+                    }
+                    .accessibilityIdentifier("hardcover-connected")
+                    Button(role: .destructive) {
+                        Task { await hardcover.disconnect() }
+                    } label: {
+                        Text("Disconnect")
+                            .foregroundStyle(.red)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 10)
+                                    .stroke(Color.red.opacity(0.45), lineWidth: 1)
+                            }
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(hardcover.isBusy)
+                    .accessibilityIdentifier("hardcover-disconnect")
+                } else {
+                    Button {
+                        Task { await hardcover.connect() }
+                    } label: {
+                        Label("Connect Hardcover", systemImage: "link")
+                    }
+                    .disabled(hardcover.isBusy)
+                    .accessibilityIdentifier("hardcover-connect")
+                }
+                if hardcover.isBusy {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text("Working…")
+                            .foregroundStyle(AppPalette.secondaryText)
+                    }
+                }
+                if let errorMessage = hardcover.errorMessage {
+                    Text(errorMessage)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+            }
+            .listRowBackground(AppPalette.surface)
+            .task { await hardcover.refreshProfileIfNeeded() }
             Section("About") {
                 LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
                 Text("Your imported books are stored on this device.")

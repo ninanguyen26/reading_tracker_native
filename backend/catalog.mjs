@@ -259,10 +259,19 @@ function tasteSeeds(value) {
 
 /// One Render process, with bounded memory and no persisted user/library data.
 export class Catalog {
-  constructor({token, fetcher = fetch, now = Date.now, dailyLimit = 4500, minuteLimit = 50, interval = 1100} = {}) {
-    Object.assign(this, {token, fetcher, now, dailyLimit, minuteLimit, interval});
+  constructor({token, fetcher = fetch, now = Date.now, dailyLimit = 4500, minuteLimit = 50, interval = 1100,
+    userToken = false} = {}) {
+    Object.assign(this, {token, fetcher, now, dailyLimit, minuteLimit, interval, userToken});
     this.cache = new Map(); this.inflight = new Map(); this.clients = new Map();
     this.day = ''; this.used = 0; this.minute = []; this.next = 0; this.blockedUntil = 0;
+  }
+  /// A per-request Catalog for a connected user's own Hardcover token.
+  /// Fresh cache/inflight/budget/block state: nothing fetched with a user
+  /// token is stored in or served from the shared cache, and that token's
+  /// quota, rate limit, or failure never touches the shared catalog. The
+  /// token lives only in this throwaway instance for one HTTP request.
+  forUserToken(token) {
+    return new Catalog({token, fetcher:this.fetcher, now:this.now, interval:0, userToken:true});
   }
   limitClient(address) {
     const time = this.now();
@@ -638,17 +647,21 @@ export class Catalog {
   }
   async query(query, variables, {allowForbidden = false} = {}) {
     const time = this.now();
-    if (time < this.blockedUntil) throw new CatalogError(429,'catalog_rate_limit',Math.ceil((this.blockedUntil-time)/1000));
-    const day = new Date(time).toISOString().slice(0,10);
-    if (this.day !== day) { this.day = day; this.used = 0; }
-    this.minute = this.minute.filter(t => t > time-60000);
-    if (this.used >= this.dailyLimit) throw new CatalogError(429,'catalog_daily_limit',3600);
-    if (this.minute.length >= this.minuteLimit) throw new CatalogError(429,'catalog_rate_limit',60);
-    // Reserve before awaiting, so simultaneous requests cannot exceed the process budget.
-    this.used += 1; this.minute.push(time);
-    const slot = Math.max(time,this.next); this.next = slot+this.interval;
-    if (slot > time) await new Promise(resolve => setTimeout(resolve,slot-time));
-    if (this.now() < this.blockedUntil) throw new CatalogError(429,'catalog_rate_limit',60);
+    if (!this.userToken) {
+      // Shared-token budget, pacing, and block. A connected user's token
+      // has its own Hardcover quota, so none of this applies to it.
+      if (time < this.blockedUntil) throw new CatalogError(429,'catalog_rate_limit',Math.ceil((this.blockedUntil-time)/1000));
+      const day = new Date(time).toISOString().slice(0,10);
+      if (this.day !== day) { this.day = day; this.used = 0; }
+      this.minute = this.minute.filter(t => t > time-60000);
+      if (this.used >= this.dailyLimit) throw new CatalogError(429,'catalog_daily_limit',3600);
+      if (this.minute.length >= this.minuteLimit) throw new CatalogError(429,'catalog_rate_limit',60);
+      // Reserve before awaiting, so simultaneous requests cannot exceed the process budget.
+      this.used += 1; this.minute.push(time);
+      const slot = Math.max(time,this.next); this.next = slot+this.interval;
+      if (slot > time) await new Promise(resolve => setTimeout(resolve,slot-time));
+      if (this.now() < this.blockedUntil) throw new CatalogError(429,'catalog_rate_limit',60);
+    }
     let response;
     try {
       response = await this.fetcher('https://api.hardcover.app/v1/graphql', {
@@ -660,10 +673,11 @@ export class Catalog {
     } catch { throw new CatalogError(503,'catalog_unavailable'); }
     if (response.status === 429) {
       const delay = Math.min(86400,Math.max(60,Number(response.headers.get('retry-after')) || 60));
-      this.blockedUntil = this.now()+delay*1000;
+      if (!this.userToken) this.blockedUntil = this.now()+delay*1000;
       throw new CatalogError(429,'catalog_rate_limit',delay);
     }
     if (response.status === 401) {
+      if (this.userToken) throw new CatalogError(401,'hardcover_auth');
       // Dead credential: stop hammering the API with it.
       this.blockedUntil = this.now()+900000;
       throw new CatalogError(503,'catalog_authentication');
@@ -681,6 +695,11 @@ export class Catalog {
         if (typeof body?.scope === 'string') detail += ` scope=${body.scope.slice(0,100)}`;
       } catch { /* Non-JSON refusal; the status is all we get. */ }
       console.error(JSON.stringify({event:'catalog_forbidden',error:detail}));
+      // A connected user's token refused outright is an auth problem the
+      // app must surface as reconnect, not generic unavailability. Queries
+      // marked allowForbidden keep the fallback path (a narrower query
+      // shape may still work with the same token).
+      if (this.userToken && !allowForbidden) throw new CatalogError(401,'hardcover_auth');
       throw new CatalogError(503,'catalog_query_forbidden');
     }
     if (!response.ok) throw new CatalogError(503,'catalog_unavailable');
