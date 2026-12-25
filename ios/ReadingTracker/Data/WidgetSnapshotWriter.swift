@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import UIKit
 import WidgetKit
 
@@ -14,6 +15,7 @@ enum WidgetSnapshotWriter {
             .max(by: { ($0.lastOpenedAt ?? .distantPast) < ($1.lastOpenedAt ?? .distantPast) })
         else {
             ContinueReadingSnapshot.clear()
+            removeStaleWidgetCovers(keeping: nil)
             WidgetCenter.shared.reloadAllTimelines()
             return
         }
@@ -24,9 +26,15 @@ enum WidgetSnapshotWriter {
             progression: min(max(book.progression, 0), 1),
             minutesLeft: pace.flatMap { minutesLeft(book: book, pace: $0) },
             coverFileName: copyCover(book: book, source: coverURL(book)))
-        guard snapshot != ContinueReadingSnapshot.load() else { return }
+        guard snapshot != ContinueReadingSnapshot.load() else {
+            removeStaleWidgetCovers(keeping: snapshot.coverFileName)
+            return
+        }
         snapshot.save()
         WidgetCenter.shared.reloadAllTimelines()
+        // After the save, so the widget never sees a snapshot pointing at
+        // a thumbnail that was already deleted.
+        removeStaleWidgetCovers(keeping: snapshot.coverFileName)
     }
 
     static func minutesLeft(book: Book, pace: ReadingPaceStats) -> Double? {
@@ -61,26 +69,55 @@ enum WidgetSnapshotWriter {
         return remaining / rate
     }
 
-    /// Copies a downscaled cover into the App Group container so the
-    /// widget extension can read it.
+    /// Writes a pre-downscaled cover thumbnail into the App Group
+    /// container so the widget extension only ever decodes a small
+    /// image. Returns the thumbnail file name, or nil (the widget shows
+    /// its placeholder) when there is no readable cover.
     private static func copyCover(book: Book, source: URL?) -> String? {
-        guard let source, let container = ContinueReadingSnapshot.groupContainer,
-              let data = try? Data(contentsOf: source),
-              let image = UIImage(data: data) else { return nil }
+        guard let container = ContinueReadingSnapshot.groupContainer else { return nil }
         let name = "widget-cover-\(book.id).jpg"
         let destination = container.appendingPathComponent(name)
-        let maxDimension: CGFloat = 400
-        let scale = min(1, maxDimension / max(image.size.width, image.size.height))
-        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-        let resized = UIGraphicsImageRenderer(size: size).image { _ in
-            image.draw(in: CGRect(origin: .zero, size: size))
+        guard let source,
+              let thumbnail = downscaledCover(at: source),
+              let jpeg = UIImage(cgImage: thumbnail).jpegData(compressionQuality: 0.85) else {
+            // No usable cover for this book: drop any thumbnail an
+            // earlier write left behind so it can't resurface as a
+            // stale cover.
+            try? FileManager.default.removeItem(at: destination)
+            return nil
         }
-        guard let jpeg = resized.jpegData(compressionQuality: 0.85) else { return nil }
         do {
             try jpeg.write(to: destination, options: .atomic)
             return name
         } catch {
             return nil
+        }
+    }
+
+    /// Decodes only a thumbnail of the source image: ImageIO downsamples
+    /// during decode, so even a multi-megapixel cover is never fully
+    /// decoded, and the result's longest edge is at most
+    /// `coverThumbnailMaxPixelDimension` pixels. Orientation is applied.
+    /// (The previous UIGraphicsImageRenderer resize rendered at screen
+    /// scale, so its "400pt" cap wrote thumbnails up to 1200px.)
+    private static func downscaledCover(at source: URL) -> CGImage? {
+        guard let imageSource = CGImageSourceCreateWithURL(source as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: ContinueReadingSnapshot.coverThumbnailMaxPixelDimension,
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(imageSource, 0, options as CFDictionary)
+    }
+
+    /// Removes widget cover thumbnails other than `keeping` (all of them
+    /// when nil), so switching books or clearing the snapshot doesn't
+    /// leave stale covers in the App Group container.
+    private static func removeStaleWidgetCovers(keeping: String?) {
+        guard let container = ContinueReadingSnapshot.groupContainer,
+              let names = try? FileManager.default.contentsOfDirectory(atPath: container.path) else { return }
+        for name in names where name.hasPrefix("widget-cover-") && name != keeping {
+            try? FileManager.default.removeItem(at: container.appendingPathComponent(name))
         }
     }
 }

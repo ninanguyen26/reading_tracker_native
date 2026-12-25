@@ -172,7 +172,7 @@ struct ReaderScreen: View {
         .alert("Couldn’t save your reaction", isPresented: $reactionSaveFailed) {
             Button("OK", role: .cancel) {}
         }
-        .alert("Download voice model (\(VoiceReadController.modelDownloadSizeMB)MB) to use voice read?",
+        .alert(voiceDownloadPromptTitle,
                isPresented: $showingVoiceDownload) {
             Button("Download") {
                 let pending = pendingVoiceLocator
@@ -549,6 +549,27 @@ struct ReaderScreen: View {
         model.book.format == .epub && voiceVariant != nil
     }
 
+    /// Download consent prompt for this book's language variant.
+    /// Each variant is its own ~100MB download, so a non-English
+    /// book prompts (naming its language) even when the English
+    /// model is already on disk. English wording is unchanged.
+    /// Cancelling starts nothing and leaves any current session
+    /// untouched; pressing play again re-prompts.
+    private var voiceDownloadPromptTitle: String {
+        let sizeMB = VoiceReadController.modelDownloadSizeMB
+        guard let variant = voiceVariant, variant != .english else {
+            return "Download voice model (\(sizeMB)MB) to use voice read?"
+        }
+        return "Download \(variant.displayName) voice model (\(sizeMB)MB) to use voice read?"
+    }
+
+    /// True when this book's language variant is already downloaded,
+    /// so voice read can start without the consent prompt.
+    private var voiceVariantDownloaded: Bool {
+        guard let variant = voiceVariant else { return false }
+        return voice.isModelDownloaded(for: variant)
+    }
+
     @ViewBuilder
     private var voiceReadButton: some View {
         if voiceSupported {
@@ -560,11 +581,14 @@ struct ReaderScreen: View {
                           !pausedVoiceDivergedFromCurrentPage {
                     // Still on the paused page: resume mid-chunk.
                     voice.togglePlayPause()
-                } else if voice.isModelDownloaded {
+                } else if voiceVariantDownloaded {
                     // Idle, another book, or paused but the reader has
                     // moved elsewhere: start from the current page.
                     startVoiceRead()
                 } else {
+                    // This book's language variant isn't downloaded
+                    // yet (the English model being present doesn't
+                    // cover it): ask before downloading ~100MB.
                     showingVoiceDownload = true
                 }
             } label: {
@@ -661,13 +685,14 @@ struct ReaderScreen: View {
     }
 
     /// "Read from here": start at the selection, through the download
-    /// prompt first when the model isn't on disk yet. Inert for PDF and
-    /// unsupported languages (the menu item is shared with those).
+    /// prompt first when this book's language variant isn't on disk
+    /// yet. Inert for PDF and unsupported languages (the menu item
+    /// is shared with those).
     private func handleReadFromHere(_ locator: Locator) {
         guard voiceSupported else { return }
         let isThisBookActive = voice.bookID == model.book.id
             && (voice.state == .playing || voice.state == .paused)
-        if voice.isModelDownloaded || isThisBookActive {
+        if voiceVariantDownloaded || isThisBookActive {
             startVoiceRead(from: locator)
         } else {
             pendingVoiceLocator = locator

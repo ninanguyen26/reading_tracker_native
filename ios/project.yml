@@ -38,6 +38,9 @@ targets:
         excludes:
           - Resources/DebugFixtures
           - App/ReadingTracker.entitlements
+          - PrivacyInfo.xcprivacy
+      - path: ReadingTracker/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: Shared/ContinueReadingSnapshot.swift
       # A folder reference keeps the "DebugFixtures" folder intact in the bundle.
       - path: ReadingTracker/Resources/DebugFixtures
@@ -75,6 +78,7 @@ targets:
           ENABLE_PREVIEWS: YES
         # Sample books used by UI tests ship in debug builds only.
         Release:
+          DEVELOPMENT_TEAM: "9965C7BUB7"
           EXCLUDED_SOURCE_FILE_NAMES: DebugFixtures
 
   ReadingTrackerWidget:
@@ -97,6 +101,8 @@ targets:
         SKIP_INSTALL: YES
       configs:
         Debug:
+          DEVELOPMENT_TEAM: "9965C7BUB7"
+        Release:
           DEVELOPMENT_TEAM: "9965C7BUB7"
 
   ReadingTrackerTests:

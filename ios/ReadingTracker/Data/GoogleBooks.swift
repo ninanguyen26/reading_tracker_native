@@ -43,8 +43,9 @@ struct GoogleBooksVolume: Identifiable, Sendable {
     var isbns: [String] = []
 }
 
-/// Searches the Google Books API by ISBN first, then title and author.
-/// No API key required at personal-app request volumes.
+/// Searches Google Books by ISBN first, then title and author, through the
+/// metadata backend. The API key lives in the backend's environment; no
+/// key ships in the app.
 actor GoogleBooksClient: GoogleBooksEnriching {
     static let shared = GoogleBooksClient()
     private let session: URLSession
@@ -99,19 +100,22 @@ actor GoogleBooksClient: GoogleBooksEnriching {
         return try await volumeList(query: String(trimmed.prefix(200)), maxResults: 20)
     }
 
+    private func proxyRequest(query: String, maxResults: Int, fields: String?) throws -> URLRequest? {
+        guard let base = HardcoverClient.configuredEndpoint?.deletingLastPathComponent() else { return nil }
+        struct Body: Encodable { let q: String; let maxResults: Int; let fields: String? }
+        var request = URLRequest(url: base.appendingPathComponent("google-books"),
+                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("ReadingTracker/0.1 (contact via GitHub)", forHTTPHeaderField: "User-Agent")
+        request.httpBody = try JSONEncoder().encode(Body(q: query, maxResults: maxResults, fields: fields))
+        return request
+    }
+
     private func volumeList(query: String, maxResults: Int) async throws -> [GoogleBooksVolume] {
-        var components = URLComponents(string: "https://www.googleapis.com/books/v1/volumes")!
-        var queryItems = [
-            URLQueryItem(name: "q", value: query),
-            URLQueryItem(name: "maxResults", value: "\(maxResults)")
-        ]
-        if !Secrets.googleBooksAPIKey.isEmpty { queryItems.append(URLQueryItem(name: "key", value: Secrets.googleBooksAPIKey)) }
-        components.queryItems = queryItems
-        guard let url = components.url else { return [] }
+        guard let request = try proxyRequest(query: query, maxResults: maxResults, fields: nil) else { return [] }
         try Task.checkCancellation()
         try await throttle()
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-        request.setValue("ReadingTracker/0.1 (contact via GitHub)", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { return [] }
         guard http.statusCode == 200 else {
@@ -150,19 +154,12 @@ actor GoogleBooksClient: GoogleBooksEnriching {
     }
 
     private func search(query: String, exact: (title: String, author: String)?) async throws -> GoogleBooksMetadata? {
-        var components = URLComponents(string: "https://www.googleapis.com/books/v1/volumes")!
-        var queryItems = [
-            URLQueryItem(name: "q", value: query),
-            URLQueryItem(name: "maxResults", value: "5"),
-            URLQueryItem(name: "fields", value: "items(volumeInfo(title,authors,description,pageCount,categories,language,publisher,averageRating,ratingsCount))")
-        ]
-        if !Secrets.googleBooksAPIKey.isEmpty { queryItems.append(URLQueryItem(name: "key", value: Secrets.googleBooksAPIKey)) }
-        components.queryItems = queryItems
-        guard let url = components.url else { return nil }
+        guard let request = try proxyRequest(
+            query: query, maxResults: 5,
+            fields: "items(volumeInfo(title,authors,description,pageCount,categories,language,publisher,averageRating,ratingsCount))"
+        ) else { return nil }
         try Task.checkCancellation()
         try await throttle()
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-        request.setValue("ReadingTracker/0.1 (contact via GitHub)", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { return nil }
         guard let result = try? JSONDecoder().decode(GoogleBooksResponse.self, from: data),

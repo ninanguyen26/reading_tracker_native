@@ -2,7 +2,8 @@ import http from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { Catalog, CatalogError } from './catalog.mjs';
 
-export function createServer(catalog = new Catalog({token:process.env.HARDCOVER_TOKEN})) {
+export function createServer(catalog = new Catalog({token:process.env.HARDCOVER_TOKEN,
+  googleBooksKey:process.env.GOOGLE_BOOKS_API_KEY, isbnLabKey:process.env.ISBNLAB_API_KEY})) {
   const server = http.createServer(async (req,res) => {
     const send = (status,data,headers={}) => {
       res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',
@@ -12,7 +13,7 @@ export function createServer(catalog = new Catalog({token:process.env.HARDCOVER_
     if ((req.method === 'GET' || req.method === 'HEAD') && req.url === '/health') {
       return send(200,{status:'ok',catalogConfigured:Boolean(catalog.token)});
     }
-    if (req.method !== 'POST' || !['/v1/metadata','/v1/discovery','/v1/series','/v1/preview','/v1/mood-books','/v1/discover-picks','/v1/taste-profile','/v1/search'].includes(req.url))
+    if (req.method !== 'POST' || !['/v1/metadata','/v1/discovery','/v1/series','/v1/preview','/v1/mood-books','/v1/discover-picks','/v1/taste-profile','/v1/search','/v1/google-books','/v1/isbnlab'].includes(req.url))
       return send(404,{error:'not_found'});
     try {
       // Render appends its verified connecting IP; do not trust the leftmost caller-supplied value.
@@ -29,6 +30,10 @@ export function createServer(catalog = new Catalog({token:process.env.HARDCOVER_
       let input;
       try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
       catch { throw new CatalogError(400,'invalid_json'); }
+      // Key proxies run on the shared catalog: their keys are server env
+      // vars, and a Hardcover user token plays no part here.
+      if (req.url === '/v1/google-books') return send(200,await catalog.googleBooks(input));
+      if (req.url === '/v1/isbnlab') return send(200,await catalog.isbnLab(input));
       // A connected user sends their own Hardcover access token. It is used
       // only for this request's Hardcover calls: never stored, never logged,
       // and its results never enter the shared cache. No header means the

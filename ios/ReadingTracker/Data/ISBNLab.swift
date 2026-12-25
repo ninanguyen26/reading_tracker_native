@@ -23,14 +23,18 @@ actor ISBNLabClient: ISBNLabEnriching {
     }
 
     func metadata(isbn: String) async throws -> ISBNLabMetadata? {
-        guard !Secrets.isbnLabAPIKey.isEmpty else { return nil }
-        guard let url = URL(string: "https://www.isbnlab.com/api/book/isbn/\(isbn)") else { return nil }
+        // ISBNLab goes through the metadata backend, which holds the API
+        // key in its environment. No key ships in the app.
+        guard let base = HardcoverClient.configuredEndpoint?.deletingLastPathComponent() else { return nil }
         try Task.checkCancellation()
         try await throttle()
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-        request.setValue("Bearer \(Secrets.isbnLabAPIKey)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/ld+json", forHTTPHeaderField: "Accept")
+        struct Body: Encodable { let isbn: String }
+        var request = URLRequest(url: base.appendingPathComponent("isbnlab"),
+                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("ReadingTracker/0.1 (contact via GitHub)", forHTTPHeaderField: "User-Agent")
+        request.httpBody = try JSONEncoder().encode(Body(isbn: isbn))
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { return nil }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }

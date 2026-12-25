@@ -449,3 +449,61 @@ test('a forbidden user token is hardcover_auth; shared budget and block do not a
   assert.equal((await catalog.forUserToken('user-access-token').lookup(input)).bookID,42);
   assert.equal(requests.at(-1).init.headers.Authorization,'Bearer user-access-token');
 });
+test('google books proxy sends the server key upstream, caches, and never returns the key',async()=>{
+  const calls=[];
+  const catalog=new Catalog({token:'t',googleBooksKey:'gb-test-key',interval:0,fetcher:async(url,init)=>{
+    calls.push({url:String(url),init});
+    return Response.json({items:[{id:'v1',volumeInfo:{title:'Test Book'}}]});
+  }});
+  const first=await catalog.googleBooks({q:'isbn:9780306406157',maxResults:5});
+  assert.equal(first.items[0].volumeInfo.title,'Test Book');
+  assert.ok(calls[0].url.startsWith('https://www.googleapis.com/books/v1/volumes?'));
+  assert.ok(calls[0].url.includes('key=gb-test-key'));
+  assert.ok(!JSON.stringify(first).includes('gb-test-key'));
+  const second=await catalog.googleBooks({q:'isbn:9780306406157',maxResults:5});
+  assert.deepEqual(second,first);
+  assert.equal(calls.length,1);
+});
+test('isbnlab proxy sends the server key as bearer, maps 404 to empty, and caches',async()=>{
+  const calls=[];
+  const catalog=new Catalog({token:'t',isbnLabKey:'il-test-key',interval:0,fetcher:async(url,init)=>{
+    calls.push({url:String(url),init});
+    return calls.length===1
+      ? Response.json({subjects:[{name:'Fiction'}],genres:[{name:'Fantasy'}]})
+      : new Response(null,{status:404});
+  }});
+  const found=await catalog.isbnLab({isbn:'978-0-306-40615-7'});
+  assert.equal(found.subjects[0].name,'Fiction');
+  assert.equal(calls[0].url,'https://www.isbnlab.com/api/book/isbn/9780306406157');
+  assert.equal(calls[0].init.headers.Authorization,'Bearer il-test-key');
+  assert.ok(!JSON.stringify(found).includes('il-test-key'));
+  assert.deepEqual(await catalog.isbnLab({isbn:'9780306406157'}),found);
+  assert.equal(calls.length,1);
+  assert.deepEqual(await catalog.isbnLab({isbn:'9791090636071'}),{subjects:[],genres:[]});
+});
+test('proxies fail closed without keys and reject invalid input without upstream calls',async()=>{
+  let calls=0;
+  const unconfigured=new Catalog({token:'t',interval:0,fetcher:async()=>{calls+=1;return Response.json({});}});
+  await assert.rejects(()=>unconfigured.googleBooks({q:'dune'}),
+    e=>e.status===503&&e.code==='google_books_not_configured');
+  await assert.rejects(()=>unconfigured.isbnLab({isbn:'9780306406157'}),
+    e=>e.status===503&&e.code==='isbnlab_not_configured');
+  const catalog=new Catalog({token:'t',googleBooksKey:'k',isbnLabKey:'k',interval:0,
+    fetcher:async()=>{calls+=1;return Response.json({});}});
+  await assert.rejects(()=>catalog.googleBooks({q:'x'.repeat(601)}),e=>e.status===400);
+  await assert.rejects(()=>catalog.googleBooks({q:'dune',maxResults:41}),e=>e.status===400);
+  await assert.rejects(()=>catalog.googleBooks({q:'dune',key:'smuggled'}),e=>e.status===400);
+  await assert.rejects(()=>catalog.isbnLab({isbn:'not-an-isbn'}),e=>e.status===400&&e.code==='invalid_isbn');
+  await assert.rejects(()=>catalog.isbnLab({isbn:'9780306406157',extra:1}),e=>e.status===400);
+  assert.equal(calls,0);
+});
+test('proxy upstream failures map to codes without leaking bodies',async()=>{
+  const limited=new Catalog({token:'t',googleBooksKey:'k',interval:0,
+    fetcher:async()=>new Response('quota body',{status:429,headers:{'retry-after':'120'}})});
+  await assert.rejects(()=>limited.googleBooks({q:'dune'}),
+    e=>e.status===429&&e.code==='google_books_rate_limit'&&e.retryAfter===120);
+  const denied=new Catalog({token:'t',isbnLabKey:'k',interval:0,
+    fetcher:async()=>new Response('bad key body',{status:403})});
+  await assert.rejects(()=>denied.isbnLab({isbn:'9780306406157'}),
+    e=>e.status===503&&e.code==='isbnlab_authentication'&&!e.message.includes('bad key'));
+});

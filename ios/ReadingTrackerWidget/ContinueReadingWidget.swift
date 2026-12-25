@@ -1,3 +1,4 @@
+import ImageIO
 import SwiftUI
 import WidgetKit
 
@@ -99,7 +100,10 @@ struct ContinueReadingWidgetView: View {
 
     @ViewBuilder
     private func content(_ snapshot: ContinueReadingSnapshot) -> some View {
-        let percent = Int((snapshot.progression * 100).rounded())
+        // Clamp before converting: a corrupt snapshot value (NaN,
+        // infinite, or huge) must not trap the Int conversion.
+        let progression = snapshot.progression.isFinite ? min(max(snapshot.progression, 0), 1) : 0
+        let percent = Int((progression * 100).rounded())
         if family == .systemSmall {
             VStack(alignment: .leading, spacing: 0) {
                 cover(snapshot)
@@ -107,7 +111,7 @@ struct ContinueReadingWidgetView: View {
                     Text("\(percent)%")
                         .font(.headline)
                         .foregroundStyle(.primary)
-                    ProgressView(value: min(max(snapshot.progression, 0), 1))
+                    ProgressView(value: progression)
                         .tint(Self.accent)
                 }
                 .padding(.top, 3)
@@ -129,7 +133,7 @@ struct ContinueReadingWidgetView: View {
                         Text("\(percent)%")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
-                        ProgressView(value: min(max(snapshot.progression, 0), 1))
+                        ProgressView(value: progression)
                             .tint(Self.accent)
                     }
                     if let minutesLeft = snapshot.minutesLeft {
@@ -147,8 +151,7 @@ struct ContinueReadingWidgetView: View {
     private func cover(_ snapshot: ContinueReadingSnapshot) -> some View {
         let height: CGFloat = family == .systemSmall ? 84 : 104
         if let url = snapshot.coverURL,
-           let data = try? Data(contentsOf: url),
-           let image = UIImage(data: data) {
+           let image = Self.coverImage(at: url) {
             Image(uiImage: image)
                 .resizable()
                 .scaledToFill()
@@ -165,8 +168,28 @@ struct ContinueReadingWidgetView: View {
         }
     }
 
+    /// Decodes the cover thumbnail the app wrote into the App Group
+    /// container. ImageIO downsamples during decode, so even if the file
+    /// on disk is larger than the thumbnail spec (e.g. written by an
+    /// older build), the widget never decodes a full-size cover.
+    /// Missing or corrupt file returns nil, and the caller shows the
+    /// placeholder.
+    private static func coverImage(at url: URL) -> UIImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: ContinueReadingSnapshot.coverThumbnailMaxPixelDimension,
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: cgImage)
+    }
+
     static func timeLeftText(_ minutes: Double) -> String {
-        let total = max(1, Int(minutes.rounded()))
+        // Clamp before converting: a corrupt snapshot value (NaN,
+        // infinite, or huge) must not trap the Int conversion.
+        let total = minutes.isFinite ? Int(min(max(minutes.rounded(), 1), 1_000_000)) : 1
         if total < 60 { return "\(total)m" }
         let hours = total / 60
         let rest = total % 60

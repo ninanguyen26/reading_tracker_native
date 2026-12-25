@@ -9,8 +9,15 @@ struct ContinueReadingSnapshot: Codable, Equatable {
     var progression: Double
     /// Estimated minutes left, nil when no pace is known yet.
     var minutesLeft: Double?
-    /// Cover image file name inside the App Group container, if any.
+    /// Cover thumbnail file name inside the App Group container, if any.
+    /// The app writes a pre-downscaled thumbnail there, never the
+    /// full-size cover, so the widget extension never decodes a large
+    /// image.
     var coverFileName: String?
+
+    /// Longest edge, in pixels, of the cover thumbnail. The widget shows
+    /// the cover at most 104pt tall, so 400px covers @3x with headroom.
+    static let coverThumbnailMaxPixelDimension = 400
 
     static let appGroup = "group.com.ninanguyen26.readingtracker"
     private static let defaultsKey = "continue-reading-snapshot"

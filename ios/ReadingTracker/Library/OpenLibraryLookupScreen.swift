@@ -664,7 +664,7 @@ private struct LookupReviewScreen<Field: Hashable & Identifiable>: View {
     let value: (Field) -> String
     let emptyMessage: String
     let sourceTitle: String
-    let sourceURL: URL
+    let sourceURL: URL?
     let onSave: (Set<Field>) async throws -> Void
     @State private var selected: Set<Field>
     @State private var expanded: Set<Field> = []
@@ -672,7 +672,7 @@ private struct LookupReviewScreen<Field: Hashable & Identifiable>: View {
     @State private var error: String?
 
     init(fields: [Field], label: @escaping (Field) -> String, value: @escaping (Field) -> String,
-         emptyMessage: String, sourceTitle: String, sourceURL: URL,
+         emptyMessage: String, sourceTitle: String, sourceURL: URL?,
          onSave: @escaping (Set<Field>) async throws -> Void) {
         self.fields = fields
         self.label = label
@@ -701,10 +701,12 @@ private struct LookupReviewScreen<Field: Hashable & Identifiable>: View {
                         .foregroundStyle(AppPalette.secondaryText)
                         .padding(.top, 4)
                 }
-                Link(sourceTitle, destination: sourceURL)
-                    .font(.caption)
-                    .foregroundStyle(AppPalette.accent)
-                    .padding(.top, 4)
+                if let sourceURL {
+                    Link(sourceTitle, destination: sourceURL)
+                        .font(.caption)
+                        .foregroundStyle(AppPalette.accent)
+                        .padding(.top, 4)
+                }
             }
             .frame(maxWidth: 600)
             .padding(20)
@@ -796,6 +798,21 @@ private struct OpenLibraryReviewScreen: View {
     let onSave: (Book) -> Void
     @EnvironmentObject private var environment: AppEnvironment
 
+    /// Remote key is percent-encoded as a path; nil hides the source link
+    /// instead of crashing on a malformed server value.
+    private var sourceURL: URL? {
+        let key = metadata.editionKey ?? metadata.workKey
+        let path = key.hasPrefix("/") ? key : "/" + key
+        guard let encodedPath = path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else {
+            return nil
+        }
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "openlibrary.org"
+        components.percentEncodedPath = encodedPath
+        return components.url
+    }
+
     var body: some View {
         LookupReviewScreen(
             fields: metadata.availableFields(for: book),
@@ -803,7 +820,7 @@ private struct OpenLibraryReviewScreen: View {
             value: { metadata.value(for: $0) },
             emptyMessage: "This record has no additional details for the empty fields in your book.",
             sourceTitle: "Open Library record",
-            sourceURL: URL(string: "https://openlibrary.org\(metadata.editionKey ?? metadata.workKey)")!
+            sourceURL: sourceURL
         ) { selected in
             let saved = try await environment.database.enrichBook(id: book.id, metadata: metadata, fields: selected)
             let rating = try? await OpenLibraryClient.shared.rating(workKey: metadata.workKey)
@@ -848,6 +865,21 @@ private struct GoogleBooksVolumeReviewScreen: View {
         return fields
     }
 
+    /// Remote id is percent-encoded as a query value; nil hides the source
+    /// link instead of crashing on a malformed server value.
+    private var sourceURL: URL? {
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        guard let encodedID = volume.id.addingPercentEncoding(withAllowedCharacters: allowed) else {
+            return nil
+        }
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "books.google.com"
+        components.path = "/books"
+        components.percentEncodedQuery = "id=\(encodedID)"
+        return components.url
+    }
+
     var body: some View {
         LookupReviewScreen(
             fields: availableFields,
@@ -855,7 +887,7 @@ private struct GoogleBooksVolumeReviewScreen: View {
             value: { previewValue(for: $0) },
             emptyMessage: "This volume has no additional details for the empty fields in your book.",
             sourceTitle: "Google Books",
-            sourceURL: URL(string: "https://books.google.com/books?id=\(volume.id)")!
+            sourceURL: sourceURL
         ) { selected in
             let (decision, tags) = genreDecisionAndTags
             let saved = try await environment.database.applyGoogleBooksManual(
@@ -867,7 +899,7 @@ private struct GoogleBooksVolumeReviewScreen: View {
                 tags: selected.contains(.tagsAndGenres) ? tags : nil,
                 genreDecision: selected.contains(.tagsAndGenres) ? decision : nil,
                 rating: volume.rating,
-                sourceURL: "https://books.google.com/books?id=\(volume.id)"
+                sourceURL: sourceURL?.absoluteString ?? "https://books.google.com/books"
             )
             onSave(saved)
         }

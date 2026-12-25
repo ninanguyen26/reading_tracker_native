@@ -33,6 +33,17 @@ enum VoiceReadVariant {
         }
     }
 
+    /// Language name for the per-variant download prompt.
+    var displayName: String {
+        switch self {
+        case .english: return "English"
+        case .spanish: return "Spanish"
+        case .french: return "French"
+        case .japanese: return "Japanese"
+        case .mandarin: return "Mandarin"
+        }
+    }
+
     /// Maps a language tag ("en", "en-US", "zh-Hans") to a variant.
     /// A nil/empty tag is assumed English (existing behavior for books
     /// with no language metadata); any other unsupported language
@@ -140,8 +151,10 @@ final class VoiceReadController: ObservableObject {
         var endOffset: Int
     }
 
-    /// FluidAudio English bundle: 7 ANE stages (~82 MB) + G2P + Misaki
-    /// lexicon (~10 MB) + voice pack. Approximate, for the prompt.
+    /// FluidAudio bundle per language variant: 7 ANE stages (~82 MB)
+    /// + G2P + Misaki lexicon (~10 MB) + voice pack. Each variant is
+    /// a separate download of roughly this size. Approximate, for
+    /// the download prompt.
     nonisolated static let modelDownloadSizeMB = 100
     nonisolated static let voices: [VoiceReadVoice] = [
         VoiceReadVoice(id: "af_heart", name: "Heart", detail: "American female"),
@@ -270,6 +283,14 @@ final class VoiceReadController: ObservableObject {
     }
 
     // MARK: Model
+
+    /// Whether `variant`'s model is already on disk (its marker file
+    /// exists), so starting a book in that language needs no download
+    /// prompt. Each variant downloads separately; the English marker
+    /// (`isModelDownloaded`) says nothing about the others.
+    func isModelDownloaded(for variant: VoiceReadVariant) -> Bool {
+        Self.markerExists(for: variant)
+    }
 
     /// Downloads (first time) and loads the English Kokoro model.
     /// Kept for the start flow / Settings download button.

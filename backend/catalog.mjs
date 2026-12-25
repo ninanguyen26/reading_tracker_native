@@ -259,10 +259,10 @@ function tasteSeeds(value) {
 
 /// One Render process, with bounded memory and no persisted user/library data.
 export class Catalog {
-  constructor({token, fetcher = fetch, now = Date.now, dailyLimit = 4500, minuteLimit = 50, interval = 1100,
+  constructor({token, googleBooksKey, isbnLabKey, fetcher = fetch, now = Date.now, dailyLimit = 4500, minuteLimit = 50, interval = 1100,
     userToken = false} = {}) {
-    Object.assign(this, {token, fetcher, now, dailyLimit, minuteLimit, interval, userToken});
-    this.cache = new Map(); this.inflight = new Map(); this.clients = new Map();
+    Object.assign(this, {token, googleBooksKey, isbnLabKey, fetcher, now, dailyLimit, minuteLimit, interval, userToken});
+    this.cache = new Map(); this.inflight = new Map(); this.clients = new Map(); this.proxyCache = new Map(); this.proxyInflight = new Map();
     this.day = ''; this.used = 0; this.minute = []; this.next = 0; this.blockedUntil = 0;
   }
   /// A per-request Catalog for a connected user's own Hardcover token.
@@ -271,7 +271,8 @@ export class Catalog {
   /// quota, rate limit, or failure never touches the shared catalog. The
   /// token lives only in this throwaway instance for one HTTP request.
   forUserToken(token) {
-    return new Catalog({token, fetcher:this.fetcher, now:this.now, interval:0, userToken:true});
+    return new Catalog({token, googleBooksKey:this.googleBooksKey, isbnLabKey:this.isbnLabKey,
+      fetcher:this.fetcher, now:this.now, interval:0, userToken:true});
   }
   limitClient(address) {
     const time = this.now();
@@ -286,6 +287,91 @@ export class Catalog {
       if (this.clients.size >= 2000) this.clients.delete(this.clients.keys().next().value);
     }
     this.clients.set(key,client);
+  }
+  /// Google Books / ISBNLab proxies. Their API keys live only in this
+  /// process's environment — never in the app binary, never logged, never
+  /// in a response. Fail closed with a clear code when a key is unset so
+  /// the app degrades to its existing fallbacks. Results are cached
+  /// (bounded, hashed keys) so testers share quota instead of burning it.
+  async proxyCached(key, load) {
+    const cached = this.proxyCache.get(key);
+    if (cached && cached.until > this.now()) return cached.value;
+    if (this.proxyInflight.has(key)) return this.proxyInflight.get(key);
+    if (this.proxyInflight.size >= 12) throw new CatalogError(503,'catalog_busy',15);
+    const job = load().then(result => {
+      if (this.proxyCache.size >= 1000) this.proxyCache.delete(this.proxyCache.keys().next().value);
+      const empty = !result || (Array.isArray(result.items) && !result.items.length) ||
+        (Array.isArray(result.subjects) && Array.isArray(result.genres) &&
+         !result.subjects.length && !result.genres.length);
+      this.proxyCache.set(key,{value: result, until: this.now() + (empty ? 3600000 : 86400000)});
+      return result;
+    }).finally(() => this.proxyInflight.delete(key));
+    this.proxyInflight.set(key,job);
+    return job;
+  }
+  async proxyJSON(url, init, prefix) {
+    let response;
+    try { response = await this.fetcher(url, {...init, signal:AbortSignal.timeout(20000)}); }
+    catch { throw new CatalogError(503,`${prefix}_unavailable`); }
+    if (response.status === 429) {
+      const delay = Math.min(86400,Math.max(60,Number(response.headers.get('retry-after')) || 60));
+      throw new CatalogError(429,`${prefix}_rate_limit`,delay);
+    }
+    if (response.status === 401 || response.status === 403)
+      throw new CatalogError(503,`${prefix}_authentication`);
+    if (response.status === 404) return null;
+    if (!response.ok) throw new CatalogError(503,`${prefix}_unavailable`);
+    let text;
+    try { text = await response.text(); } catch { throw new CatalogError(502,`invalid_${prefix}_response`); }
+    if (text.length > 2000000) throw new CatalogError(502,`invalid_${prefix}_response`);
+    try { return JSON.parse(text); } catch { throw new CatalogError(502,`invalid_${prefix}_response`); }
+  }
+  async googleBooks(input) {
+    if (!this.googleBooksKey) throw new CatalogError(503,'google_books_not_configured');
+    if (!input || typeof input !== 'object' || Array.isArray(input) ||
+        Object.keys(input).some(k => !['q','maxResults','fields'].includes(k)))
+      throw new CatalogError(400,'invalid_google_books_query');
+    const q = typeof input.q === 'string' ? input.q.trim() : '';
+    const maxResults = input.maxResults ?? 5;
+    const fields = input.fields ?? null;
+    if (!q || q.length > 600 || !Number.isInteger(maxResults) || maxResults < 1 || maxResults > 40 ||
+        (fields !== null && (typeof fields !== 'string' || fields.length > 200 ||
+          !/^[A-Za-z0-9(),/ ]+$/.test(fields))))
+      throw new CatalogError(400,'invalid_google_books_query');
+    const key = createHash('sha256').update(JSON.stringify(['google-books',q,maxResults,fields])).digest('hex');
+    return this.proxyCached(key, async () => {
+      const url = new URL('https://www.googleapis.com/books/v1/volumes');
+      url.searchParams.set('q',q);
+      url.searchParams.set('maxResults',String(maxResults));
+      if (fields) url.searchParams.set('fields',fields);
+      url.searchParams.set('key',this.googleBooksKey);
+      const result = await this.proxyJSON(url, {
+        headers:{'User-Agent':'ReadingTrackerMetadata/1.0 (github.com/ninanguyen26/reading_tracker_native)'}
+      }, 'google_books');
+      if (!result || typeof result !== 'object' || Array.isArray(result))
+        throw new CatalogError(502,'invalid_google_books_response');
+      return result;
+    });
+  }
+  async isbnLab(input) {
+    if (!this.isbnLabKey) throw new CatalogError(503,'isbnlab_not_configured');
+    if (!input || typeof input !== 'object' || Array.isArray(input) ||
+        Object.keys(input).some(k => k !== 'isbn'))
+      throw new CatalogError(400,'invalid_isbnlab_query');
+    const identifier = isbn(input.isbn);
+    if (!identifier) throw new CatalogError(400,'invalid_isbn');
+    const key = createHash('sha256').update(JSON.stringify(['isbnlab',identifier])).digest('hex');
+    return this.proxyCached(key, async () => {
+      const result = await this.proxyJSON(`https://www.isbnlab.com/api/book/isbn/${identifier}`, {
+        headers:{'Authorization':`Bearer ${this.isbnLabKey}`,'Accept':'application/ld+json',
+          'User-Agent':'ReadingTrackerMetadata/1.0 (github.com/ninanguyen26/reading_tracker_native)'}
+      }, 'isbnlab');
+      // No record: an empty shape the app already parses as no metadata.
+      if (result === null) return {subjects:[],genres:[]};
+      if (typeof result !== 'object' || Array.isArray(result))
+        throw new CatalogError(502,'invalid_isbnlab_response');
+      return result;
+    });
   }
   async lookup(input) {
     const value = validateInput(input);
