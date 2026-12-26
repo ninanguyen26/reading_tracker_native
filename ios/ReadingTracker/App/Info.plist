@@ -20,7 +20,7 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.ninanguyen26.readingtracker</string>
+			<string>com.apphibian-llc.readingtracker</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>readingtracker</string>

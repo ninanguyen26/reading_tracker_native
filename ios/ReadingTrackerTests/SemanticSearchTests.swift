@@ -103,7 +103,7 @@ final class SemanticSearchTests: XCTestCase {
     func testRankCapsResults() {
         let candidates = (0..<30).map {
             (book: book(id: "\($0)"),
-             vectors: [.init(segment: "a", vector: [Float(1), Float(0)])])
+             vectors: [BookEmbedding.SegmentVector(segment: "a", vector: [1, 0])])
         }
         let ranked = BookEmbedding.rank(queryVector: [1, 0], candidates: candidates,
                                         floor: 0.35, limit: 20)

@@ -2,12 +2,16 @@
 # renaming files, run `xcodegen` in this folder and commit the result.
 name: ReadingTracker
 options:
-  bundleIdPrefix: com.ninanguyen26
+  bundleIdPrefix: com.apphibian-llc
   deploymentTarget:
     # Raised from 16.0 for the Kokoro voice-read prototype:
     # FluidAudio's Kokoro ANE pipeline requires iOS 18+.
     iOS: "18.0"
   createIntermediateGroups: true
+
+configs:
+  Debug: debug
+  Release: release
 
 settings:
   base:
@@ -62,7 +66,7 @@ targets:
     settings:
       base:
         METADATA_SERVICE_URL: "https://reading-tracker-metadata.onrender.com/v1/metadata"
-        PRODUCT_BUNDLE_IDENTIFIER: com.ninanguyen26.readingtracker
+        PRODUCT_BUNDLE_IDENTIFIER: com.apphibian-llc.readingtracker
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_FILE: ReadingTracker/App/Info.plist
         CODE_SIGN_ENTITLEMENTS: ReadingTracker/App/ReadingTracker.entitlements
@@ -92,7 +96,7 @@ targets:
       - path: Shared/ContinueReadingSnapshot.swift
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.ninanguyen26.readingtracker.widget
+        PRODUCT_BUNDLE_IDENTIFIER: com.apphibian-llc.readingtracker.widget
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_FILE: ReadingTrackerWidget/Info.plist
         CODE_SIGN_ENTITLEMENTS: ReadingTrackerWidget/ReadingTrackerWidget.entitlements

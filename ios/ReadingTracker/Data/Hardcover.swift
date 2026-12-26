@@ -648,7 +648,7 @@ private final class HardcoverAuthPresenter: NSObject, ASWebAuthenticationPresent
 
 /// Tokens only, in this device's Keychain; never synced or backed up.
 private enum HardcoverKeychain {
-    private static let service = "com.ninanguyen26.readingtracker.hardcover"
+    private static let service = "com.apphibian-llc.readingtracker.hardcover"
     private static let account = "oauth"
 
     private static var baseQuery: [String: Any] {

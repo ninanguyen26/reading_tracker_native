@@ -189,6 +189,7 @@ struct VoiceSessionCard: View {
 }
 
 struct AppSettingsView: View {
+    @EnvironmentObject private var environment: AppEnvironment
     @ObservedObject private var hardcover = HardcoverAccount.shared
     @State private var settings = ReaderSettingsStore.load()
     @State private var showingPreferences = false
@@ -323,10 +324,9 @@ struct AppSettingsView: View {
             }
             .listRowBackground(AppPalette.surface)
             .task { await hardcover.refreshProfileIfNeeded() }
+            ICloudBackupSettingsSection(backup: environment.backup)
             Section("About") {
                 LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
-                Text("Your imported books are stored on this device.")
-                    .foregroundStyle(AppPalette.secondaryText)
             }
             .listRowBackground(AppPalette.surface)
         }

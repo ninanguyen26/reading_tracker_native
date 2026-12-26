@@ -19,7 +19,7 @@ struct ContinueReadingSnapshot: Codable, Equatable {
     /// the cover at most 104pt tall, so 400px covers @3x with headroom.
     static let coverThumbnailMaxPixelDimension = 400
 
-    static let appGroup = "group.com.ninanguyen26.readingtracker"
+    static let appGroup = "group.com.apphibian-llc.readingtracker"
     private static let defaultsKey = "continue-reading-snapshot"
 
     static var groupContainer: URL? {

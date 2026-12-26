@@ -6,12 +6,28 @@ final class AppEnvironment: ObservableObject {
     let database: AppDatabase
     let storage: BookStorage
     let importer: BookImporter
+    let backup: ICloudBackupManager
     private var retryingGenres = false
 
-    init(database: AppDatabase, storage: BookStorage) {
+    init(database: AppDatabase, storage: BookStorage,
+         applicationSupport: URL = FileManager.default
+            .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]) {
         self.database = database
         self.storage = storage
         self.importer = BookImporter(database: database, storage: storage)
+        self.backup = ICloudBackupManager(
+            database: database, storage: storage,
+            applicationSupport: applicationSupport) {
+            // Restore must not run under an active voice-read session.
+            let controller = VoiceReadController.shared
+            guard controller.bookID != nil else { return false }
+            switch controller.state {
+            case .playing, .paused, .downloading:
+                return true
+            default:
+                return false
+            }
+        }
     }
 
     func retryUnclassifiedGenresIfNeeded() async {
@@ -36,7 +52,8 @@ final class AppEnvironment: ObservableObject {
         }
         #endif
         do {
-            return AppEnvironment(database: try .onDisk(directory: support), storage: .default)
+            return AppEnvironment(database: try .onDisk(directory: support), storage: .default,
+                                  applicationSupport: support)
         } catch {
             // Without its database the app can't work at all; this only happens
             // if the device is out of space or the file is damaged.

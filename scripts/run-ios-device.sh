@@ -27,5 +27,5 @@ xcrun devicectl device install app --device "$device_id" \
 
 echo "Launching Reading Tracker…"
 xcrun devicectl device process launch --device "$device_id" \
-  --terminate-existing com.ninanguyen26.readingtracker
+  --terminate-existing com.apphibian-llc.readingtracker
 echo "Done. Build log: $build_log"

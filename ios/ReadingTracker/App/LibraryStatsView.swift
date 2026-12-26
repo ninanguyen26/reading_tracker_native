@@ -175,14 +175,14 @@ struct LibraryStatsView: View {
     }
 }
 
-private struct AuthorStatItem {
+struct AuthorStatItem {
     let label: String
     let author: String
     let value: String
     let bookCount: Int
 }
 
-private enum AuthorStats {
+enum AuthorStats {
     static func mostBooks(books: [Book]) -> AuthorStatItem? {
         var counts: [String: Int] = [:]
         for book in books {
@@ -196,11 +196,11 @@ private enum AuthorStats {
                               bookCount: top.value)
     }
 
-    static func highestRating(books: [Book], period: StatsPeriod) -> AuthorStatItem? {
+    fileprivate static func highestRating(books: [Book], period: StatsPeriod) -> AuthorStatItem? {
         ratingItem(books: books, period: period, highest: true)
     }
 
-    static func lowestRating(books: [Book], period: StatsPeriod) -> AuthorStatItem? {
+    fileprivate static func lowestRating(books: [Book], period: StatsPeriod) -> AuthorStatItem? {
         ratingItem(books: books, period: period, highest: false)
     }
 

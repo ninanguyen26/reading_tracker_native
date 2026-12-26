@@ -46,17 +46,13 @@ final class ReaderUITests: XCTestCase {
             XCTAssertTrue(app.navigationBars.buttons.element(boundBy: 0).waitForExistence(timeout: 5))
         }
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["tab-library"].waitForExistence(timeout: 5))
     }
 
     private func filterLibrary(_ title: String, in app: XCUIApplication) {
-        app.buttons["Filter books"].tap()
-        let option = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label == %@ AND (elementType == %d OR elementType == %d)",
-                        title, XCUIElement.ElementType.menuItem.rawValue, XCUIElement.ElementType.button.rawValue)
-        ).firstMatch
-        XCTAssertTrue(option.waitForExistence(timeout: 5))
-        option.tap()
+        let chip = app.buttons["status-\(title.lowercased())"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 5))
+        chip.tap()
     }
 
     func testLibraryShowsImportedBooks() {
@@ -480,7 +476,7 @@ final class ReaderUITests: XCTestCase {
         XCTAssertTrue(book(epubTitle, in: app).waitForExistence(timeout: 15))
         book(epubTitle, in: app).tap()
 
-        let start = waitForProgress(in: app, matching: "Location 1 of \\d+ · \\d+%")
+        let start = waitForProgress(in: app, matching: "Location 1 of \\d+ · \\d+%", timeout: 45)
         turnPage(in: app)
         turnPage(in: app)
         // The sample book is tiny, so the location number may not change; the percentage does.
